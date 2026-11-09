@@ -233,6 +233,10 @@ worktree, push again), or someone pushed work that isn't on dev. Relay that to P
 pick one yourself: `test-push integrate <name>` (3-way merges the live change into the worktree; review,
 commit, push again), `push <name> --overwrite-live` (push anyway; `before` / `release --restore` still put
 their version back), or ask whoever pushed it. On an Imperva/Incapsula 403 during the snapshot pull, stop.
+**Pushed over during a test:** re-pushes (`push`/`after`), `before` and `release --restore` first pull the live
+board once and stop (exit 3, nothing pushed) if a claimed asset is no longer what test-push last put live —
+someone pushed over it, and switching would overwrite their work. Relay it to PJF; `--overwrite-live` switches
+anyway, only on his go.
 
 **One live version per asset, not one worktree at a time.** Streams touching disjoint assets can be under
 test together. `push` refuses an asset another stream claims (test → merge/release that one first), and

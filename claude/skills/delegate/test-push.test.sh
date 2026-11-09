@@ -71,7 +71,7 @@ check "push: snapshot records the new view as not live before" 'grep -q "b1/View
 
 : >"$WEBOARD_LOG"
 "$TP" push s1 >/dev/null
-check "re-push: no second pull for assets already snapshotted" '[ "$(pulls)" = 1 ]'
+check "re-push: the snapshot isn't taken again" '[ "$(grep -c "b1/View A" .git/test-snapshots/s1/index)" = 1 ]'
 
 : >"$WEBOARD_LOG"
 out=$("$TP" before s1 --dry-run)
@@ -150,5 +150,31 @@ git worktree add -q .claude/worktrees/s5 -b worktree-s5
 ( cd .claude/worktrees/s5; echo s5-view >"boards/b1/board-displays/View A/view.xhtml"; git commit -qam s5 )
 set +e; "$TP" push s5 >/dev/null 2>&1; rc=$?; set -e
 check "behind, then dev pulled and merged: the push goes ahead" '[ $rc -eq 3 ] && git pull -q origin dev && ( cd .claude/worktrees/s5 && git merge -q -X ours dev -m m ) && "$TP" push s5 >/dev/null'
+
+# --- someone pushes over a claimed asset while it's under test -----------------------------------------
+"$TP" release s5 --restore >/dev/null
+git worktree add -q .claude/worktrees/s6 -b worktree-s6
+( cd .claude/worktrees/s6; echo s6-view >"boards/b1/board-displays/View A/view.xhtml"; git commit -qam s6 )
+"$TP" push s6 >/dev/null
+over() { echo "$1" >"$T/platform/b1/board-displays/View A/view.xhtml"; : >"$WEBOARD_LOG"; }
+over colleague-2
+set +e; out=$("$TP" before s6 2>&1); rc=$?; set -e
+check "drift: before stops with exit 3 and pushes nothing" '[ $rc -eq 3 ] && [ ! -s "$WEBOARD_LOG" ] && [ "$(cat "$T/platform/b1/board-displays/View A/view.xhtml")" = colleague-2 ]'
+check "drift: says which asset was pushed over and offers --overwrite-live" 'grep -q "b1/View A — live changed since test-push" <<<"$out" && grep -q -- "--overwrite-live" <<<"$out"'
+check "drift: before keeps the after state" '"$TP" status | grep -q "s6 .*after"'
+"$TP" before s6 --overwrite-live >/dev/null
+check "drift: before --overwrite-live switches anyway" '[ "$(cat "$WEBOARD_LOG")" = "View A=colleague-view" ] && "$TP" status | grep -q "s6 .*BEFORE"'
+: >"$WEBOARD_LOG"; "$TP" after s6 >/dev/null; "$TP" before s6 >/dev/null
+check "no drift: after then before switch without --overwrite-live" '[ "$(cat "$WEBOARD_LOG" | tr "\n" " ")" = "View A=s6-view View A=colleague-view " ]'
+over colleague-3
+set +e; out=$("$TP" after s6 2>&1); rc=$?; set -e
+check "drift: after (re-push) stops while the before version was pushed over" '[ $rc -eq 3 ] && [ ! -s "$WEBOARD_LOG" ] && grep -q "b1/View A — live changed" <<<"$out"'
+"$TP" after s6 --overwrite-live >/dev/null
+check "drift: after --overwrite-live pushes the build" '[ "$(cat "$WEBOARD_LOG")" = "View A=s6-view" ]'
+over colleague-4
+set +e; "$TP" release s6 --restore >/dev/null 2>&1; rc=$?; set -e
+check "drift: release --restore stops and keeps the claims" '[ $rc -eq 3 ] && [ ! -s "$WEBOARD_LOG" ] && grep -q "	s6	" .git/test-slots.tsv'
+"$TP" release s6 --restore --overwrite-live >/dev/null
+check "drift: release --restore --overwrite-live restores and drops the claims" '[ "$(cat "$WEBOARD_LOG")" = "View A=colleague-view" ] && ! grep -q "	s6	" .git/test-slots.tsv'
 
 echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -8,11 +8,14 @@
 #   test-push.sh integrate <stream>           3-way merge the live (platform) version of each conflicting asset
 #                                             into the stream's worktree, after `push` stopped on a conflict
 #   test-push.sh status                       who holds which asset on the platform right now
-#   test-push.sh release <stream> [--restore] drop the stream's claims; --restore puts back what was live
+#   test-push.sh release <stream> [--restore [--overwrite-live]]
+#                                             drop the stream's claims; --restore puts back what was live
 #                                             before the stream's first push (rejected/abandoned work)
-#   test-push.sh before <stream> [--dry-run]  put back what was live before the stream's first push, but KEEP
+#   test-push.sh before <stream> [--dry-run] [--overwrite-live]
+#                                             put back what was live before the stream's first push, but KEEP
 #                                             the claims (before/after comparison)
-#   test-push.sh after <stream> [--dry-run]   put the stream's build back (same as push)
+#   test-push.sh after <stream> [--dry-run] [--overwrite-live]
+#                                             put the stream's build back (same as push)
 #   test-push.sh clear <asset>...             drop claims on assets dev has since re-pushed (merge-and-deploy)
 #
 # <stream> = worktree name (.claude/worktrees/<stream>). Assets = board-displays/inputs/resources changed
@@ -28,6 +31,10 @@
 #   - (exit 3) the LIVE version of an asset it's about to take differs from the dev branch: someone pushed
 #     work that isn't in your dev (your dev is behind origin, or it was never committed). Nothing is
 #     pushed; it says which assets and why, and the options: `integrate`, `--overwrite-live`, or ask.
+# `push`/`after` (re-push), `before` and `release --restore` also stop (exit 3, nothing pushed) when an asset
+# the stream already claims is no longer what test-push last put live: someone pushed over it during the
+# test, and switching would overwrite their work. They pull the live board once to check; --overwrite-live
+# switches anyway.
 # Snapshots: the first push of an asset pulls the live board once (`weboard pull`, no retries) into
 # <git-common-dir>/test-snapshots/<stream>/ and keeps the live version of each asset the stream takes.
 # `before` and `release --restore` push that snapshot back, so the platform returns to exactly what was
@@ -94,6 +101,23 @@ asset_dir() { local d; for d in "$1"/board-*/"$2"; do [ -e "$d" ] && { printf '%
 here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 prettier_bin() { local p; for p in "$main/node_modules/.bin/prettier" "$main"/boards/*/node_modules/.bin/prettier; do [ -x "$p" ] && { printf '%s' "$p"; return; }; done; command -v prettier || true; }
 same_asset() { [ -n "$1" ] && [ -n "$2" ] && SAME_ASSET_PRETTIER="${SAME_ASSET_PRETTIER-$(prettier_bin)}" python3 "$here/same-asset.py" "$1" "$2"; }
+# board_config <dir> → the board's root config files (webeoc.board.json, .env…), not its assets
+board_config() {
+  local f
+  for f in "$main/boards/$1"/* "$main/boards/$1"/.env; do
+    [ -d "$f" ] && continue   # board-*/, node_modules/, logs/: not config
+    case "${f##*/}" in *.md) continue ;; esac
+    [ -f "$f" ] && printf '%s\n' "$f"
+  done
+}
+# pull_live <dir> <dest> → the live board, pulled once (no retries) into <dest>
+pull_live() {
+  local out f
+  rm -rf "${2:?}"; mkdir -p "$2"
+  for f in $(board_config "$1"); do cp "$f" "$2/"; done
+  out=$(cd "$2" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard pull --force --retry-count 0 --backup-path "$2/.bak" 2>&1) \
+    || { echo "$out" | tail -5 >&2; die "pull of the live $1 board failed (on an Imperva/Incapsula 403, stop: don't retry)"; }
+}
 snap_state() { awk -F'\t' -v k="$2" '$1==k{print $2}' "$snaps/$1/index" 2>/dev/null | tail -1; }
 
 # snapshot <stream> <key>... → for keys not yet snapshotted: pull each board's live version once into a
@@ -107,16 +131,10 @@ snapshot() {
   [ ${#need[@]} -gt 0 ] || return 0
   mapfile -t ndirs < <(printf '%s\n' "${need[@]}" | cut -d/ -f1 | sort -u)
   for d in "${ndirs[@]}"; do
-    local pull="$root/.pull-$d"; rm -rf "${root:?}/.pull-${d:?}"; mkdir -p "$pull" "$root/boards/$d"
-    # the board's root config (webeoc.board.json, .env…), not its assets
-    for f in "$main/boards/$d"/* "$main/boards/$d"/.env; do
-      [ -d "$f" ] && continue   # board-*/, node_modules/, logs/: not config
-      case "${f##*/}" in *.md) continue ;; esac
-      [ -f "$f" ] && { cp "$f" "$pull/"; [ -e "$root/boards/$d/${f##*/}" ] || cp "$f" "$root/boards/$d/"; }
-    done
+    local pull="$root/.pull-$d"; mkdir -p "$root/boards/$d"
+    for f in $(board_config "$d"); do [ -e "$root/boards/$d/${f##*/}" ] || cp "$f" "$root/boards/$d/"; done
     echo "  snapshot: pulling the live $d board once (to keep what's live now)"
-    out=$(cd "$pull" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard pull --force --retry-count 0 --backup-path "$pull/.bak" 2>&1) \
-      || { echo "$out" | tail -5; die "snapshot pull of $d failed (on an Imperva/Incapsula 403, stop: don't retry)"; }
+    pull_live "$d" "$pull"
     for k in "${need[@]}"; do
       [ "$(kdir "$k")" = "$d" ] || continue
       n=$(kname "$k")
@@ -154,6 +172,43 @@ conflicts() {
     else printf '%s\tlive differs from %s: pushed by someone without committing it (or from an unmerged branch)\n' "$k" "$dev"; fi
     rm -rf "${tmp:?}"
   done
+}
+
+# drift <stream> <key>... → "<key>\t<reason>" for claimed assets whose live version is no longer the one
+# test-push last put there (the stream build, or the before version while the stream is on `before`).
+drift() {
+  local stream=$1; shift
+  local tmp k d n st sha live want
+  tmp=$(mktemp -d)
+  mapfile -t ddirs < <(printf '%s\n' "$@" | cut -d/ -f1 | sort -u)
+  for d in "${ddirs[@]}"; do echo "  live check: pulling the live $d board once" >&2; pull_live "$d" "$tmp/live/$d"; done
+  for k in "$@"; do
+    d=$(kdir "$k") n=$(kname "$k")
+    st=$(awk -F'\t' -v k="$k" '$1==k{print $5}' "$slots" | tail -1)
+    sha=$(awk -F'\t' -v k="$k" '$1==k{print $3}' "$slots" | tail -1)
+    live=$(asset_dir "$tmp/live/$d" "$n" || true)
+    if [ "$st" = before ] && [ "$(snap_state "$stream" "$k")" = live ]; then want=$(asset_dir "$snaps/$stream/boards/$d" "$n" || true)
+    elif [ "$st" = before ] && [ -z "$(snap_state "$stream" "$k")" ]; then want=$(asset_dir "$main/boards/$d" "$n" || true)
+    else   # after, or a new asset with no before version (the build stayed live)
+      [ -d "$tmp/at/$sha/boards/$d" ] || { mkdir -p "$tmp/at/$sha"; git -C "$main" archive "$sha" -- "boards/$d" 2>/dev/null | tar -x -C "$tmp/at/$sha" 2>/dev/null || true; }
+      want=$(asset_dir "$tmp/at/$sha/boards/$d" "$n" || true)
+    fi
+    if [ -z "$live" ]; then printf '%s\tnot on the platform any more (deleted live?)\n' "$k"
+    elif ! same_asset "$live" "$want"; then printf '%s\tlive changed since test-push last pushed it: someone pushed over it during the test\n' "$k"; fi
+  done
+  rm -rf "${tmp:?}"
+}
+# stop_on_drift <stream> <force> <key>... → exit 3, nothing pushed, when someone pushed over a claimed asset
+stop_on_drift() {
+  local stream=$1 force=$2 clash a why; shift 2
+  [ $# -gt 0 ] && [ "$force" -eq 0 ] || return 0
+  weboard_running && die "weboard dev is running — not pushing"
+  clash=$(drift "$stream" "$@") || exit 1
+  [ -n "$clash" ] || return 0
+  echo "live changed: someone pushed over $stream's asset(s) during the test; nothing pushed" >&2
+  while IFS=$'\t' read -r a why; do echo "  $a — $why" >&2; done <<<"$clash"
+  echo "options: ask whoever pushed it, or re-run with --overwrite-live to switch anyway (their change is lost)" >&2
+  exit 3
 }
 
 # restore_keys <stream> → the stream's claimed keys in push order, as "snap\t<key>" (put back from the
@@ -220,6 +275,8 @@ case "$cmd" in
     [ ${#bad[@]} -eq 0 ] || { printf 'blocked: %s\n' "${bad[@]}" >&2; exit 1; }
     [ $dry -eq 0 ] || exit 0
     weboard_running && die "weboard dev is running — not pushing"
+    held=(); for a in "${push[@]}"; do [ "$(awk -F'\t' -v a="$a" '$1==a{print $2}' "$slots")" = "$stream" ] && held+=("$a"); done
+    stop_on_drift "$stream" $force "${held[@]}"
     # Keep what's live before taking an asset; stop if it holds work that isn't on dev.
     fresh=(); for a in "${push[@]}"; do [ -n "$(snap_state "$stream" "$a")" ] || fresh+=("$a"); done
     if [ ${#fresh[@]} -gt 0 ]; then
@@ -269,9 +326,12 @@ case "$cmd" in
     stream=${1:-}; [ -n "$stream" ] || die "stream name required"
     mapfile -t claimed < <(awk -F'\t' -v s="$stream" '$2==s{print $1}' "$slots")
     [ ${#claimed[@]} -gt 0 ] || { echo "$stream holds no claims"; exit 0; }
-    if [ "${2:-}" = --restore ]; then
+    restore=0 force=0
+    for o in "${@:2}"; do case "$o" in --restore) restore=1 ;; --overwrite-live) force=1 ;; *) die "unknown option $o" ;; esac; done
+    if [ $restore -eq 1 ]; then
       [ -z "$(git -C "$main" status --porcelain --untracked-files=no)" ] || die "main checkout has tracked changes"
       gonef=$(mktemp); plan=$(restore_keys "$stream" 2>"$gonef"); mapfile -t gone <"$gonef"; rm -f "${gonef:?}"
+      [ -z "$plan" ] || { mapfile -t keys < <(cut -f2 <<<"$plan"); stop_on_drift "$stream" $force "${keys[@]}"; }
       [ -z "$plan" ] || put_back "$stream" <<<"$plan"
       [ ${#gone[@]} -eq 0 ] || printf 'new asset, not live before the stream — delete in WebEOC admin if unwanted: %s\n' "${gone[@]}"
     fi
@@ -280,7 +340,8 @@ case "$cmd" in
     echo "released $stream (${#claimed[@]} asset(s))"
     ;;
   before)
-    stream=${1:-}; [ -n "$stream" ] || die "stream name required"; dry=0; [ "${2:-}" = --dry-run ] && dry=1
+    stream=${1:-}; [ -n "$stream" ] || die "stream name required"; dry=0 force=0
+    for o in "${@:2}"; do case "$o" in --dry-run) dry=1 ;; --overwrite-live) force=1 ;; *) die "unknown option $o" ;; esac; done
     awk -F'\t' -v s="$stream" '$2==s{f=1} END{exit !f}' "$slots" || die "$stream holds no claims: test-push push it first"
     [ -z "$(git -C "$main" status --porcelain --untracked-files=no)" ] || die "main checkout has tracked changes"
     gonef=$(mktemp); plan=$(restore_keys "$stream" 2>"$gonef"); mapfile -t gone <"$gonef"; rm -f "${gonef:?}"
@@ -288,6 +349,7 @@ case "$cmd" in
     [ -z "$plan" ] || while IFS=$'\t' read -r src k; do echo "push:  $k ($([ "$src" = snap ] && echo "live snapshot" || echo "$dev's version"))"; done <<<"$plan"
     [ ${#gone[@]} -eq 0 ] || printf 'new in %s, no before version (stays as the stream build): %s\n' "$stream" "${gone[@]}"
     [ $dry -eq 0 ] || exit 0
+    [ -z "$plan" ] || { mapfile -t keys < <(cut -f2 <<<"$plan"); stop_on_drift "$stream" $force "${keys[@]}"; }
     [ -z "$plan" ] || put_back "$stream" <<<"$plan"
     set_state "$stream" before
     echo "before: the pre-test version is live for $stream (claims kept; test-push after $stream to put the build back)"
