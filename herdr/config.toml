@@ -45,7 +45,9 @@ reload_config = "prefix+shift+r"
 help = "prefix+?"
 # tmux's prefix+s is choose-tree (session picker); herdr shipped it as the
 # settings panel. The tmux reflex wins and settings moves to prefix+S.
-workspace_picker = ["prefix+w", "prefix+s"]
+# alt+w / alt+s = the tmux M-w / M-s binds. herdr has one picker for both
+# workspaces and tabs (goto is herdr *sessions*, a different thing).
+workspace_picker = ["prefix+w", "prefix+s", "alt+w", "alt+s"]
 settings = "prefix+shift+s"
 goto = "prefix+g"
 open_notification_target = "prefix+o"
