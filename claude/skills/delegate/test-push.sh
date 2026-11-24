@@ -16,6 +16,10 @@
 #                                             the claims (before/after comparison)
 #   test-push.sh after <stream> [--dry-run] [--overwrite-live]
 #                                             put the stream's build back (same as push)
+#   test-push.sh baseline                     before creating streams: fetch GitLab and fast-forward local dev,
+#                                             then pull the live board once and list every asset whose live
+#                                             version isn't dev's, with the GitLab branch it matches (if any).
+#                                             Pushes nothing. Exit 3 = drift found.
 #   test-push.sh clear <asset>...             drop claims on assets dev has since re-pushed (merge-and-deploy)
 #
 # <stream> = worktree name (.claude/worktrees/<stream>). Assets = board-displays/inputs/resources changed
@@ -378,6 +382,48 @@ case "$cmd" in
     : >"$snaps/$stream/conflicts"   # taken into the stream: the next push carries the live change
     if [ $clean -eq 1 ]; then echo "integrated: review the diff in $stream, commit, then test-push push $stream"
     else echo "integrated with conflicts: resolve the markers in $stream, commit, then test-push push $stream"; fi
+    ;;
+  baseline)
+    drift=0
+    # GitLab: fetch, fast-forward local dev when it's only behind
+    git -C "$main" fetch -q --prune origin || die "git fetch origin failed"
+    if git -C "$main" rev-parse -q --verify "origin/$dev" >/dev/null; then
+      lb=$(git -C "$main" rev-list --count "$dev..origin/$dev"); la=$(git -C "$main" rev-list --count "origin/$dev..$dev")
+      if [ "$lb" -gt 0 ] && [ "$la" -eq 0 ]; then
+        [ -z "$(git -C "$main" status --porcelain --untracked-files=no)" ] || die "local $dev is $lb behind origin/$dev but the main checkout has tracked changes"
+        git -C "$main" merge -q --ff-only "origin/$dev"; echo "gitlab: fast-forwarded $dev by $lb to origin/$dev @ $(git -C "$main" log --oneline -1 HEAD)"
+      elif [ "$lb" -gt 0 ]; then echo "gitlab: $dev and origin/$dev DIVERGED ($la ahead, $lb behind): sort out before branching"; drift=1
+      else echo "gitlab: $dev = origin/$dev @ $(git -C "$main" log --oneline -1 HEAD)$([ "$la" -eq 0 ] || echo " ($la unpushed)")"; fi
+    else echo "gitlab: no origin/$dev"; fi
+    # remote branches carrying commits dev lacks, newest first: where live-only work may come from
+    mapfile -t others < <(git -C "$main" for-each-ref --sort=-committerdate --format='%(refname:short)' refs/remotes/origin \
+      | while IFS= read -r r; do case "$r" in origin|origin/HEAD|"origin/$dev") continue ;; esac
+          [ "$(git -C "$main" rev-list --count "$dev..$r")" -gt 0 ] && printf '%s\n' "$r"; done)
+    bt=$(mktemp -d); trap 'rm -rf "${bt:?}"' EXIT
+    for d in "${boards[@]}"; do
+      echo "  live check: pulling the live $d board once"
+      pull_live "$d" "$bt/live-$d"
+      mkdir -p "$bt/dev"; git -C "$main" archive HEAD -- "boards/$d" | tar -x -C "$bt/dev"
+      found=()
+      for kind in board-displays board-inputs board-resources board-tables; do
+        for a in "$bt/live-$d/$kind"/*/ "$bt/dev/boards/$d/$kind"/*/; do [ -d "$a" ] && printf '%s\t%s\n' "$kind" "$(basename "$a")"; done
+      done | sort -u >"$bt/names-$d"
+      while IFS=$'\t' read -r kind n; do
+        lv="$bt/live-$d/$kind/$n"; dv="$bt/dev/boards/$d/$kind/$n"
+        if [ -d "$lv" ] && [ -d "$dv" ]; then same_asset "$lv" "$dv" && continue; st="differs from $dev"
+        elif [ -d "$lv" ]; then st="live only (not on $dev)"
+        else found+=("$d/$n — on $dev, not live (new, not yet pushed?)"); continue; fi
+        src="no GitLab branch matches (pushed without committing?)"
+        for r in "${others[@]}"; do
+          rd="$bt/br/${r//\//_}"
+          [ -d "$rd" ] || { mkdir -p "$rd"; git -C "$main" archive "$r" -- "boards/$d" 2>/dev/null | tar -x -C "$rd" 2>/dev/null || true; }
+          [ -d "$rd/boards/$d/$kind/$n" ] && same_asset "$lv" "$rd/boards/$d/$kind/$n" && { src="= $r"; break; }
+        done
+        found+=("$d/$n — $st; $src"); drift=1
+      done <"$bt/names-$d"
+      if [ ${#found[@]} -eq 0 ]; then echo "live: $d matches $dev"; else echo "live: $d"; printf '  %s\n' "${found[@]}"; fi
+    done
+    [ $drift -eq 0 ] || { echo "drift: settle it with PJF before a stream test-pushes any of these assets" >&2; exit 3; }
     ;;
   clear)
     [ $# -gt 0 ] || die "asset keys (<dir>/<asset>) required"

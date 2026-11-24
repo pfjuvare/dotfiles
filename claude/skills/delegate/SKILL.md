@@ -105,6 +105,14 @@ says skip (e.g. `/delegate --no-repro`). Auto mode never includes it — auto st
 
 ## 4. Launch
 
+**Baseline first (every launch, both modes).** Before spawning, run `test-push baseline` from the main
+checkout. It fetches GitLab and fast-forwards local `<dev>` to `origin/<dev>` (stops if they diverged), then
+pulls the live board once into a temp dir and lists every asset whose live version isn't `<dev>`'s, naming
+the GitLab branch it matches or "no GitLab branch matches". Pushes nothing; exit 3 = drift. Tell PJF the
+drift in one line per source (branch / uncommitted), record it in the state file, and in each brief flag
+any drifted asset that stream is likely to touch: its test-push will stop on it until PJF picks integrate /
+`--overwrite-live` / coordinate. Never resolve drift by assuming which side is right.
+
 ```bash
 ~/.claude/skills/delegate/spawn-stream.sh <name> --desc <desc> --brief <scratchpad>/<name>.md [--base <branch>] [--mode plan] [--ui tmux|vscode]
 ```

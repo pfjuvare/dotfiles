@@ -177,4 +177,23 @@ check "drift: release --restore stops and keeps the claims" '[ $rc -eq 3 ] && [ 
 "$TP" release s6 --restore --overwrite-live >/dev/null
 check "drift: release --restore --overwrite-live restores and drops the claims" '[ "$(cat "$WEBOARD_LOG")" = "View A=colleague-view" ] && ! grep -q "	s6	" .git/test-slots.tsv'
 
+# --- baseline: GitLab + live platform vs dev before a stream is created ----------------------------------
+"$TP" release s6 >/dev/null 2>&1 || true
+rm -rf "$T/platform/b1"; mkdir -p "$T/platform/b1"; git archive dev boards/b1 | tar -x -C "$T"/platform --strip-components=1 boards/b1
+set +e; out=$("$TP" baseline 2>&1); rc=$?; set -e
+check "baseline: live = dev → exit 0, no drift" '[ $rc -eq 0 ] && grep -q "live: b1 matches" <<<"$out"'
+# a colleague's branch pushed live, plus a live-only asset on no branch, plus origin/dev ahead of local dev
+git checkout -q -b colleague dev; echo colleague-branch >"boards/b1/board-displays/View A/view.xhtml"; git commit -qam colleague
+git push -q origin colleague; git checkout -q dev; git branch -q -D colleague
+echo colleague-branch >"$T/platform/b1/board-displays/View A/view.xhtml"
+mkdir -p "$T/platform/b1/board-resources/Stray.js"; echo stray >"$T/platform/b1/board-resources/Stray.js/Stray.js"
+git clone -q "$T/origin.git" "$T/other2"; ( cd "$T/other2" && git config user.email o@o && git config user.name o && git checkout -q dev && echo doc >README && git add README && git commit -qm doc && git push -q origin dev )
+: >"$WEBOARD_LOG"; : >"$PULL_LOG"
+set +e; out=$("$TP" baseline 2>&1); rc=$?; set -e
+check "baseline: drift → exit 3" '[ $rc -eq 3 ]'
+check "baseline: fast-forwards local dev to origin/dev" '[ "$(git rev-parse dev)" = "$(git rev-parse origin/dev)" ] && grep -q "fast-forwarded" <<<"$out"'
+check "baseline: attributes the drifted view to the branch it matches" 'grep -q "b1/View A.*differs.*origin/colleague" <<<"$out"'
+check "baseline: flags a live-only asset that is on no branch" 'grep -q "b1/Stray.js.*live only.*no GitLab branch" <<<"$out"'
+check "baseline: pulls once and pushes nothing" '[ "$(wc -l <"$PULL_LOG")" -eq 1 ] && [ ! -s "$WEBOARD_LOG" ]'
+
 echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
