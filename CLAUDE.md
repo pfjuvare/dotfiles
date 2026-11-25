@@ -93,6 +93,12 @@ implements, spawns streams, or does git/platform/tracker operations.
   replies (`--pending [--by <stream>]` for interim ones: the guide then shows live whether that agent's tmux pane is busy), `watch` blocks until Send to agent is pressed; re-renders carry feedback over. The `guide-feedback` skill (`claude/skills/guide-feedback/`) works
   through it. `webeoc-guide serve` (systemd user service `webeoc-guide`, port 47321, set up by `install.sh`)
   saves feedback without a file picker and wakes the stream on Send to agent by typing into its Claude pane.
+- **Requirements guides** (`requirements-guide` skill, flow `kind: requirements`, violet): the change before it's
+  built (per item: current issue, how to see it today, what's wanted), refined through the same feedback boxes.
+  Every `/delegate` stream makes one at the start, next to the repro flow for defects. It's frozen read-only
+  (`webeoc-guide freeze`) on **Requirements agreed**, agreement in chat, or plan approval (auto streams: once the
+  plan is written). The test guide then shows it unchanged behind a **Requirements** switch (dev and UAT),
+  found by name as `<stream>-requirements-guide.html`.
 - **Before/after toggle**: in a stream worktree the guide's "Test platform" box runs `test-push before|after`
   (claims kept) through the helper. `delegate/test-push.test.sh` tests test-push against a fake weboard.
 - **Tests**: `npm test` in `~/code/webeoc-guide` (~50 s) covers the feedback data, CLI, helper and the page in

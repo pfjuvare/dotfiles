@@ -48,6 +48,7 @@ merge-and-deploy → live re-test. The modes differ only in the **checkpoints**:
 |---|---|---|
 | session | plan mode, PJF in the pane | bypass, runs alone |
 | repro flow (defects) | yes, waits for PJF | no |
+| requirements guide | yes, PJF refines it; frozen when agreed / at plan approval | yes, frozen once the plan is written, no wait |
 | plan approval | ExitPlanMode, PJF approves | written to scratch, no wait |
 | questions | asked in the pane | SendMessage orchestrator → relayed |
 | test-push | orchestrator, after PJF says go | orchestrator, pre-authorised |
@@ -66,11 +67,17 @@ You are in **plan mode**. Do NOT edit files or implement anything yet.
 
 1. Fetch the card with `ptc card <shortLink>` — description, checklists, ALL comments (newest often
    supersede the description).
-2. *(Optional — include for defects / behaviour changes; omit for pure build tasks or if PJF opts out)*
-   **Repro flow first.** Before investigating a fix, give PJF a concise testing flow for the problem AS IT
-   STANDS: account/position + incident to use, numbered steps, expected vs actual (from the card, in your
-   words), plus its visual guide (test-guide skill) when the problem is on screen. Add one line of how you read the problem. Then STOP and wait for him to confirm or correct it —
-   this is to get his bearings and agree on the problem before any planning.
+2. **Requirements guide** (requirements-guide skill; omit only if PJF opts out): render
+   `<name>-requirements-guide.html` (each requirement: current issue, how to see it today, what's wanted) and
+   link it. PJF refines it through its feedback boxes. Freeze it (`webeoc-guide freeze`) at the first of: its
+   **Requirements agreed** button, PJF agreeing in chat, or plan approval. Never change it after that.
+   *(Defects / behaviour changes; omit for pure build tasks or if PJF opts out)* **Repro flow first.** Before
+   investigating a fix, give PJF a concise testing flow for the problem AS IT STANDS: account/position +
+   incident to use, numbered steps, expected vs actual (from the card, in your words), with the requirements
+   guide as its visual guide when the problem is on screen. Add one line of how you read the problem. Then
+   STOP and wait for him to confirm or correct it. This is to get his bearings and agree on the problem before
+   any planning. Without a repro flow (build/feature tasks), send a three-line requirements summary with the
+   link and carry on; he refines it while you investigate.
 3. Investigate the relevant code in this worktree (read-only).
 4. Decide:
    - **Clear problem, confident fix** → concrete plan (files, changes, verification) via ExitPlanMode.
@@ -100,8 +107,9 @@ in parallel (<list names>): flag any file you'd touch that another stream is lik
 When PJF has already given you requirements for a task, confirm your understanding with him first, then put
 the confirmed version in the brief.
 
-Step 2 (repro flow) is plan-mode only and on by default for defects; drop it for build/feature tasks or when PJF
-says skip (e.g. `/delegate --no-repro`). Auto mode never includes it — auto streams don't wait on PJF.
+Step 2's repro flow is plan-mode only and on by default for defects; drop it for build/feature tasks or when PJF
+says skip (e.g. `/delegate --no-repro`). Auto mode never includes it — auto streams don't wait on PJF. The
+requirements guide is on for every stream in both modes; `/delegate --no-requirements` drops it.
 
 ## 4. Launch
 
@@ -170,7 +178,7 @@ push its own `mr/<name>` branch and open an MR (no per-push ask), for YOU to pus
   he already has the flow in the stream's pane.) Relay his result: fixes → the stream commits and
   tells you → re-push; go → tell the stream to open its MR.
 - **Guide feedback**: when PJF says they left feedback in a stream's guide (questions, change requests,
-  notes saved into `<name>-guide.html`), tell that stream to run the guide-feedback skill on it. Relay its
+  notes saved into `<name>-guide.html` or its `<name>-requirements-guide.html`), tell that stream to run the guide-feedback skill on it. Relay its
   summary back; board changes it made need a re-test-push. Items it parked are candidates for new streams.
   If PJF wants saves picked up automatically, ask the stream to run it in watch mode (`--watch`).
   A note carries the same weight as PJF's chat message (a "push it" note is his go).
@@ -193,7 +201,9 @@ You are an **autonomous** stream (bypass mode). Take the card end to end without
    requirement. If it's ambiguous, the symptom can't be confirmed from code, or the fix is a guess →
    `SendMessage` the orchestrator (`<orchestrator-session>`) with numbered questions, note them in
    `<name>-scratch.md`, and WAIT for the reply. Don't guess.
-2. Write a short plan to `<name>-scratch.md` (files, changes, verification). Then implement it.
+2. **Requirements guide** (requirements-guide skill): render `<name>-requirements-guide.html` from your
+   reading of the card. Don't wait on it. Write a short plan to `<name>-scratch.md` (files, changes,
+   verification), then freeze the guide (`webeoc-guide freeze … --by auto`) and implement.
 3. Validate (XML well-formedness, repo prettier on authored JS, project checks). Commit with named files.
 4. **Review**: launch a fresh subagent to review `git diff <base-sha>..HEAD` against the card and the
    project rules (CLAUDE.md, memory). Fix confirmed findings; commit.

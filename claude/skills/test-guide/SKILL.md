@@ -156,6 +156,13 @@ PJF says there's feedback in a guide, or the orchestrator relays it, use the **g
 (`webeoc-guide feedback` / `respond`); its watch mode acts on Send to agent as soon as PJF makes it. Mention the feedback box once, the first time you link a guide in a
 stream: "Questions or changes? Add them in the guide and press Send to agent."
 
+## Requirements switch
+
+If the stream froze a requirements guide (requirements-guide skill), the test guide finds
+`<stream>-requirements-guide.html` by name and adds a **Requirements** switch that shows it exactly as agreed
+(dev and UAT). It changes nothing else in the guide. `render` prints which file it embedded;
+`requirements: <file>` / `false` in the flow overrides it.
+
 ## Before/after toggle
 
 In a stream worktree, the guide's sidebar shows a **Test platform (dev)** toggle once the stream is

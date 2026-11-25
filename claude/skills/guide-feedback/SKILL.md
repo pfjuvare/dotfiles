@@ -20,7 +20,8 @@ local helper typed it because PJF pressed **Send to agent**: treat it as PJF's r
 Reading the feedback (`G feedback`) tells the page you've picked it up.
 
 - The guide is `<name>-guide.html` (or `.uat.html`) at the worktree / repo root, next to its
-  `<name>-guide.yaml` flow. With no argument, use this stream's guide; if there are several, ask which.
+  `<name>-guide.yaml` flow, or the stream's requirements guide `<name>-requirements-guide.html`
+  (requirements-guide skill: its answers refine the requirements, so update the steps' `wanted`). With no argument, use this stream's guide; if there are several, ask which.
 - `G feedback <guide.html>` lists the open items with ids, grouped by step (`--all` includes resolved
   ones, `--json` the raw data). Each item has its text, any pasted images (`[images: <path>, …]`: open each with Read, they show what
 PJF is pointing at), the step it sits under, and any earlier
@@ -54,6 +55,13 @@ Rules that still apply:
   ask, an unnamed target, groups/lists/tables) gets that question as a reply in the guide.
 - Stream scope and file ownership still hold; so do the WebEOC rules.
 - Don't resolve PJF's items for him by deleting text; reply and set the status.
+
+## Requirements agreed (`[REQUIREMENTS AGREED]`)
+
+In a requirements guide, PJF pressed **Requirements agreed**: that's his approval of the requirements. Work any
+other open items first, then run `G freeze <guide> --by PJF` (it answers the item), and continue the
+pipeline per the requirements-guide skill's "Freezing" section. A frozen guide takes no more feedback; never
+re-render it.
 
 ## Stream action requests (`[STREAM ACTIONS: <steps> → <streams>]`)
 
