@@ -156,6 +156,10 @@ PJF says there's feedback in a guide, or the orchestrator relays it, use the **g
 (`webeoc-guide feedback` / `respond`); its watch mode acts on Send to agent as soon as PJF makes it. Mention the feedback box once, the first time you link a guide in a
 stream: "Questions or changes? Add them in the guide and press Send to agent."
 
+## Referring to another step
+
+Only by its step number in the guide: `{{item:<step id or exact title>}}` renders "item N", linked.
+
 ## Requirements switch
 
 If the stream froze a requirements guide (requirements-guide skill), the test guide finds

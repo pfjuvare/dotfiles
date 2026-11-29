@@ -62,6 +62,10 @@ with the link applies here too.
   `acceptance`) and re-render. **Keep the question card**: it shows the pick, and picking ticks it Agreed, so
   the frozen guide still shows what was asked and answered. Remove a question only if it turned out not to
   matter, saying so in its thread.
+- **Referring to another item**: only by its item number in the guide, never "question 2" or "requirement 3".
+  Write `{{item:<id>}}` (give that step or question an `id:`) or `{{item:<its exact title>}}`. The render turns
+  it into "item 4", linked, numbered as the guide numbers it, and fails on a reference that matches nothing.
+  E.g. "a tick, if the open question in {{item:q-verdict}} is agreed".
 - **Agreed ticks**: each card's tick means "agreed"; picking an answer on a question ticks it. PJF can agree items one by one. Changing an agreed card's
   `wanted`, `acceptance`, `why` or `context` clears its tick and marks it re-test (re-agree), so nothing
   changes under an agreement unnoticed.
