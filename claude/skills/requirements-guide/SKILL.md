@@ -58,9 +58,11 @@ with the link applies here too.
   - `decisions:` — what's been settled (shown under **Scope**).
   - `outOfScope:` — what's deliberately excluded.
 
-  When PJF answers a question, move the answer into `decisions` (or a card's `wanted` / `acceptance`), remove
-  the question, and re-render. An answered question's discussion moves to General.
-- **Agreed ticks**: each card's tick means "agreed". PJF can agree items one by one. Changing an agreed card's
+  When PJF answers a question, record the answer in `decisions` (and in any card it changes: `wanted` /
+  `acceptance`) and re-render. **Keep the question card**: it shows the pick, and picking ticks it Agreed, so
+  the frozen guide still shows what was asked and answered. Remove a question only if it turned out not to
+  matter, saying so in its thread.
+- **Agreed ticks**: each card's tick means "agreed"; picking an answer on a question ticks it. PJF can agree items one by one. Changing an agreed card's
   `wanted`, `acceptance`, `why` or `context` clears its tick and marks it re-test (re-agree), so nothing
   changes under an agreement unnoticed.
 - Render with `node ~/code/webeoc-guide/bin/webeoc-guide.js render <stream>-requirements-guide.yaml`. There is
@@ -74,7 +76,7 @@ Until it's frozen, the guide is a working document:
   feedback` / `respond`, watch mode).
 - Answer each item in the guide, update the flow file and re-render. Re-renders keep the feedback.
 - When an answer changes a requirement, change that step's `wanted` / `acceptance`, so the guide always says
-  what's agreed. Settled questions move to `decisions`. Offer new cards for requirements that come up.
+  what's agreed. Settled questions are recorded in `decisions` (the question cards stay). Offer new cards for requirements that come up.
 
 ## Freezing
 
