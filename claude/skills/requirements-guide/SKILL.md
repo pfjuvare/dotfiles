@@ -50,8 +50,11 @@ with the link applies here too.
 
   If part of the work changes an existing screen, give that part its own scene with `view:`. One guide can mix both.
 - **Working it out together** (flow level, mostly for new work):
-  - `questions:` — each open question becomes its own card with a feedback box, so PJF answers it in place.
-    Give each a `title`, an optional `why`, and `options` when there are a few obvious answers.
+  - `questions:` — each open question becomes its own card, so PJF answers it in place. Give each a `title`,
+    an optional `why`, and `options` whenever there are a few obvious answers: they become answer buttons
+    (`options: yesno` for a yes/no question, `multi: true` when several can apply). PJF clicks one, and the
+    feedback box under it stays for "none of these". Phrase options as complete answers, so the pick needs
+    no explanation.
   - `decisions:` — what's been settled (shown under **Scope**).
   - `outOfScope:` — what's deliberately excluded.
 

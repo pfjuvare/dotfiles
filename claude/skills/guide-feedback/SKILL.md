@@ -56,6 +56,14 @@ Rules that still apply:
 - Stream scope and file ownership still hold; so do the WebEOC rules.
 - Don't resolve PJF's items for him by deleting text; reply and set the status.
 
+## Answers to open questions (`[ANSWER: <choice>]`)
+
+PJF picked an option on an open-question card in a requirements guide. It's his decision: record it in the
+flow (`decisions`, or the affected card's `wanted` / `acceptance`), remove the question, reply
+`G respond <guide> <id> --reply "Recorded: …" --status answered`, and re-render. A later pick on the same question
+re-opens the item with the new choice: update the record to match. If the pick conflicts with another
+answer or the ticket, reply with the conflict and leave the item open.
+
 ## Requirements agreed (`[REQUIREMENTS AGREED]`)
 
 In a requirements guide, PJF pressed **Requirements agreed**: that's his approval of the requirements. Work any
