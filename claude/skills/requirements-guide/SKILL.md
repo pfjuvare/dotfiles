@@ -1,16 +1,16 @@
 ---
 name: requirements-guide
-description: Generate a requirements guide for a WebEOC change before it's built. It looks like a test guide, in violet, and describes per item the current issue, how to see it today and what's wanted instead. PJF refines it through the same feedback boxes. Once agreed it is frozen (read-only for good), and the stream's test guide later shows it behind a "Requirements" switch as the reference. Use at the start of every /delegate stream (regular and --auto), next to the repro flow for defects, or when PJF types /requirements-guide.
+description: Generate a requirements guide for a WebEOC change before it's built. It looks like a test guide, in violet. For changes to something that exists, each item shows the current issue, how to see it today and what's wanted instead; for something new, text cards with why / wanted / done when, plus open questions and decisions to work out together. PJF refines it through the same feedback boxes. Once agreed it is frozen (read-only for good), and the stream's test guide later shows it behind a "Requirements" switch as the reference. Use at the start of every /delegate stream (regular and --auto), next to the repro flow for defects, or when PJF types /requirements-guide.
 argument-hint: '[<stream / topic>]'
 ---
 
 # /requirements-guide
 
-A requirements guide is the **before** version of the test guide: the same screen-by-screen renders and
-feedback boxes, with a violet colour scheme so it can't be mistaken for one. Each item describes the
-current issue, how PJF can see it today, and what's wanted instead. It exists to agree the requirements
-before planning, and later as the frozen reference while reviewing the test guide. Tool and flow format:
-`~/code/webeoc-guide` (README; worked example `examples/agvic-branch-requirements.yaml`). Everything in the
+A requirements guide is the **before** version of the test guide: the same renders and feedback boxes, with
+a violet colour scheme so it can't be mistaken for one. It exists to agree the requirements with PJF before
+planning, and later as the frozen reference while reviewing the test guide. Tool and flow format:
+`~/code/webeoc-guide` (README; worked examples `examples/agvic-branch-requirements.yaml` for a change to an
+existing view, `examples/agvic-new-feature-requirements.yaml` for something new). Everything in the
 **test-guide** skill about data (real dev records by default, Imperva limits), mocks, rendering and replying
 with the link applies here too.
 
@@ -21,8 +21,8 @@ with the link applies here too.
   requirements guide is its visual guide, linked in the same message. For other tasks, send a three-line
   requirements summary plus the link.
 - **Ad hoc**: `/requirements-guide <topic>`.
-- **Skip** (one line saying why) when the work isn't visual (list/group pushes, data scripts, server-side
-  only): give the requirements as text.
+- **Skip** (one line saying why) only for tiny, unambiguous changes. Non-visual or brand-new work still
+  gets a guide, as text cards.
 
 ## Content: one item per requirement
 
@@ -33,18 +33,33 @@ with the link applies here too.
 - **One step per requirement** (acceptance criterion, reported defect, or behaviour wanted), in the ticket's
   numbering where it has one. Bundle variants (another position, another record state) into the same step,
   as in the test-guide skill's "Scope" section.
-- Per step:
-  - `context`: the current issue, in one line.
+- **Changing something that exists** (a defect, or a change to a view): a scene with `view:`, rendered like a
+  test guide. Per step:
+  - `context`: the current issue, in one line (**Now**).
   - `instruction`: how to see it today.
-  - `expect`: what happens now (shown as **Currently**).
+  - `expect`: what happens now (**Currently**).
   - `wanted`: what should happen instead (**Wanted**), in one or two lines.
 
-  Shared context goes once on the scene (`before:` / `wanted:`).
-- **Something new with nothing to show today** (a new view or field): show the closest current screen, and
-  let `wanted` describe the addition.
-- Take the current behaviour from the ticket, dev's records and the code. Never guess it. If you can't
-  confirm it, say so in the step's `context` and ask.
-- **Open questions** go in the flow's `intro`, numbered, so PJF can answer them in the General box.
+  Shared context goes once on the scene (`before:` / `wanted:`). Take the current behaviour from the ticket,
+  dev's records and the code. Never guess it; if you can't confirm it, say so in `context` and ask.
+- **Something new** (a new view, entity, workflow or field, or non-visual work): a scene **without** `view:`.
+  Its steps are text cards, one per requirement:
+  - `why`: the need behind it, one line;
+  - `wanted`: the requirement itself;
+  - `acceptance`: a short list, "done when" (**Done when**).
+
+  If part of the work changes an existing screen, give that part its own scene with `view:`. One guide can mix both.
+- **Working it out together** (flow level, mostly for new work):
+  - `questions:` — each open question becomes its own card with a feedback box, so PJF answers it in place.
+    Give each a `title`, an optional `why`, and `options` when there are a few obvious answers.
+  - `decisions:` — what's been settled (shown under **Scope**).
+  - `outOfScope:` — what's deliberately excluded.
+
+  When PJF answers a question, move the answer into `decisions` (or a card's `wanted` / `acceptance`), remove
+  the question, and re-render. An answered question's discussion moves to General.
+- **Agreed ticks**: each card's tick means "agreed". PJF can agree items one by one. Changing an agreed card's
+  `wanted`, `acceptance`, `why` or `context` clears its tick and marks it re-test (re-agree), so nothing
+  changes under an agreement unnoticed.
 - Render with `node ~/code/webeoc-guide/bin/webeoc-guide.js render <stream>-requirements-guide.yaml`. There is
   no `--uat` version.
 
@@ -55,7 +70,8 @@ Until it's frozen, the guide is a working document:
 - PJF's feedback reaches you like test guide feedback: use the **guide-feedback** skill (`webeoc-guide
   feedback` / `respond`, watch mode).
 - Answer each item in the guide, update the flow file and re-render. Re-renders keep the feedback.
-- When an answer changes a requirement, change that step's `wanted`, so the guide always says what's agreed.
+- When an answer changes a requirement, change that step's `wanted` / `acceptance`, so the guide always says
+  what's agreed. Settled questions move to `decisions`. Offer new cards for requirements that come up.
 
 ## Freezing
 

@@ -32,25 +32,32 @@ are live and either can be used.
   the port is imperfect is commented inline in `config.toml`.
 - Terminology: a tmux **window** is a herdr **tab**; a tmux **session** is a herdr
   **workspace**.
-- `bin/herdr-pkm`, `bin/herdr-join-pane`, `bin/herdr-clone-tab` — the tmux binds
-  with no native herdr action (`prefix + P`, `prefix + J`, `prefix + C` /
-  `prefix + M-c`), wired up as `[[keys.command]]` entries. `herdr-clone-tab` talks
-  to the socket API directly (`layout.export` / `layout.apply`) because the CLI has
-  no layout subcommand.
+- `bin/herdr-pkm`, `bin/herdr-join-pane`, `bin/herdr-clone-tab`,
+  `bin/herdr-stream-layout` — the tmux binds with no native herdr action
+  (`prefix + P`, `prefix + J`, `prefix + C` / `prefix + M-c`, `prefix + A`), wired
+  up as `[[keys.command]]` entries. `herdr-clone-tab` and `herdr-stream-layout`
+  talk to the socket API directly (`layout.export` / `layout.apply` /
+  `layout.set_split_ratio`) because the CLI has no layout subcommand.
 - `claude/hooks/herdr-agent-state.sh` + the `SessionStart` hook in
   `claude/settings.json` are herdr's Claude Code integration (agent state in the
   sidebar), installed by `herdr integration install claude`. Both files are
   symlinked into this repo, so its edits land here as tracked diffs.
 - **C-hjkl navigation**: under tmux, vim-tmux-navigator's tmux half checks whether
-  the focused pane runs nvim and forwards the key. herdr has no conditional
-  binding, so nvim drives it instead — `multiplexer_navigate` in `nvim/init.lua`
-  moves within nvim's splits and calls `herdr pane focus` only at the edge. From a
-  non-nvim pane, use `ctrl+alt+hjkl` or `prefix+hjkl`.
+  the focused pane runs nvim and forwards the key. Under herdr the
+  [vim-herdr-navigation](https://github.com/paulbkim-dev/vim-herdr-navigation)
+  plugin does the same (pinned clone at `~/code/vim-herdr-navigation`, cloned +
+  `herdr plugin link`ed by `install.sh`; bump `VHN_REV` deliberately). Its
+  `ctrl+hjkl` `plugin_action` binds live in `herdr/config.toml`. The nvim half is
+  ours, not the plugin's: `multiplexer_navigate` in `nvim/init.lua` moves within
+  nvim's splits and calls `herdr pane focus --pane $HERDR_PANE_ID` only at the
+  edge. `prefix + C-l` sends a literal C-l (clear screen); `ctrl+alt+hjkl` /
+  `prefix+hjkl` remain as fallbacks.
 - **Not ported**: tmux's `send-prefix` (no literal `C-Space` passthrough, so nvim's
   blink.cmp `<C-space>` is unreachable inside herdr), `display-panes` /
   `M-!..M-(` indexed pane jumps, last-window / last-session, and the
-  `tdl`/`tds`/`tdlm`/`tsl` dev-layout functions in `zshrc` plus `bin/tmux-*`
-  (still tmux-only).
+  `tdl`/`tds`/`tdlm`/`tsl` dev-layout functions in `zshrc` plus the other
+  `bin/tmux-*` scripts (still tmux-only). The orchestrator/stream skills still
+  build their layouts in tmux; herdr's `prefix + A` is only the keybind mirror.
 - Docs for agents: `https://herdr.dev/llms.txt` (index), `herdr --skill` (pane and
   agent control from inside a pane), `herdr config check` (validates
   `config.toml` and reports which binding wins a conflict).
@@ -94,7 +101,8 @@ implements, spawns streams, or does git/platform/tracker operations.
   through it. `webeoc-guide serve` (systemd user service `webeoc-guide`, port 47321, set up by `install.sh`)
   saves feedback without a file picker and wakes the stream on Send to agent by typing into its Claude pane.
 - **Requirements guides** (`requirements-guide` skill, flow `kind: requirements`, violet): the change before it's
-  built (per item: current issue, how to see it today, what's wanted), refined through the same feedback boxes.
+  built (per item: current issue, how to see it today, what's wanted; for something new, text cards with why /
+  wanted / done when, open questions with their own boxes, decisions and out of scope), refined through the same feedback boxes.
   Every `/delegate` stream makes one at the start, next to the repro flow for defects. It's frozen read-only
   (`webeoc-guide freeze`) on **Requirements agreed**, agreement in chat, or plan approval (auto streams: once the
   plan is written). The test guide then shows it unchanged behind a **Requirements** switch (dev and UAT),

@@ -68,8 +68,8 @@ You are in **plan mode**. Do NOT edit files or implement anything yet.
 1. Fetch the card with `ptc card <shortLink>` — description, checklists, ALL comments (newest often
    supersede the description).
 2. **Requirements guide** (requirements-guide skill; omit only if PJF opts out): render
-   `<name>-requirements-guide.html` (each requirement: current issue, how to see it today, what's wanted) and
-   link it. PJF refines it through its feedback boxes. Freeze it (`webeoc-guide freeze`) at the first of: its
+   `<name>-requirements-guide.html` (per requirement: the current issue and what's wanted; for new work, text
+   cards with why / wanted / done when, plus open questions to settle together) and link it. PJF refines it through its feedback boxes. Freeze it (`webeoc-guide freeze`) at the first of: its
    **Requirements agreed** button, PJF agreeing in chat, or plan approval. Never change it after that.
    *(Defects / behaviour changes; omit for pure build tasks or if PJF opts out)* **Repro flow first.** Before
    investigating a fix, give PJF a concise testing flow for the problem AS IT STANDS: account/position +
