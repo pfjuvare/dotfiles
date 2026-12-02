@@ -155,7 +155,7 @@ case "$cmd" in
           "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
           type: "AdaptiveCard", version: "1.4", msteams: { width: "Full" },
           body: ([
-            { type: "TextBlock", text: "Code review request", weight: "Bolder", size: "Medium" },
+            { type: "TextBlock", text: "New MR Opened", weight: "Bolder", size: "Medium" },
             { type: "TextBlock", text: "[!\(.iid) \(.title)](\(.web_url))", wrap: true },
             { type: "FactSet", facts: [
               { title: "Repo", value: ($path | split("/") | last) },
