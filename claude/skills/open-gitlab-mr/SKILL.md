@@ -61,6 +61,11 @@ Helper: `~/.claude/skills/open-gitlab-mr/gitlab-mr.sh` (curl + jq; host/project 
 
 ## MR description template
 
+**Make it as concise as possible.** Reviewers read the diff, so the description only has to orient them.
+Use terse fragments instead of sentences, one line per item, and no filler, rationale, restated commit
+messages or implementation detail the diff already shows. Drop any section that would be empty or obvious,
+except `## How to test`, which is always kept. If a line doesn't help a reviewer, delete it.
+
 ````markdown
 ## Summary
 1–2 client-readable lines.
