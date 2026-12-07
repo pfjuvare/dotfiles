@@ -125,7 +125,7 @@ Lower-level: `gitlab-mr.sh status <iid>` / `gitlab-mr.sh merge <iid>` / `gitlab-
 
 ## Pre-authorised mode (auto delegate streams)
 
-When the stream's `STREAM-BRIEF.md` says it's an autonomous `/delegate --auto` stream, PJF has already
+When the stream's `STREAM-BRIEF.md` says it's an autonomous `/delegate --auto` (or `--express`) stream, PJF has already
 authorised the push + MR. Run steps 1, 2, 4, 5 without asking: push only `mr/<name>` (never the dev or
 target branch), title from the card, description (template above, no chat context) to your session scratchpad `mr-description.md`
 (never in the worktree), no draft, don't remove source. If `existing` finds an open MR for the pair,

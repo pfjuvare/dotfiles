@@ -1,7 +1,7 @@
 ---
 name: delegate
-description: Become the orchestrator for a set of tasks and delegate each one to its own work stream — a git worktree + tmux window (three columns: shell left, Claude centre at 50%, nvim scratch file right) + a fresh Claude session. Every stream runs one pipeline (plan → implement → subagent review → pre-MR test push → GitLab MR → merge-and-deploy → live re-test); regular mode starts in plan mode with PJF checkpoints (repro flow, plan approval), `--auto` runs hands-off in bypass and escalates to the orchestrator only when unclear. Invoke when PJF types /delegate, asks to "spin up worktrees/sessions/agents" for a list of tasks or Trello cards, or asks you to "act as orchestrator".
-argument-hint: '[--auto [--notify [<channel>]]] <cards / tasks>'
+description: Become the orchestrator for a set of tasks and delegate each one to its own work stream — a git worktree + tmux window (three columns: shell left, Claude centre at 50%, nvim scratch file right) + a fresh Claude session. Every stream runs one pipeline (plan → implement → subagent review → pre-MR test push → GitLab MR → merge-and-deploy → live re-test); regular mode starts in plan mode with PJF checkpoints (repro flow, plan approval), `--auto` runs hands-off in bypass and escalates to the orchestrator only when unclear, and `--express` is `--auto` without the test gate (straight to MR). Invoke when PJF types /delegate, asks to "spin up worktrees/sessions/agents" for a list of tasks or Trello cards, or asks you to "act as orchestrator".
+argument-hint: '[--auto | --express [--notify [<channel>]]] <cards / tasks>'
 ---
 
 # /delegate
@@ -30,7 +30,9 @@ too — its project rules (state file, dev branch, ownership) take precedence ov
 ## 2. Name each stream
 
 - Trello card → `<prefix>-<shortLink>`, e.g. `uat-3sJx4mjm`. Prefix = the batch/category PJF uses
-  (`uat`, `bug`, `feat`…); ask if not obvious.
+  (`uat`, `bug`, `feat`…); ask if not obvious. When the card refers to a Jira ticket, append its key:
+  `<prefix>-<shortLink>-<KEY>`, e.g. `uat-xgFygGnx-FIMS-2568`, so the worktree, `worktree-` and `mr/` branches
+  and the window all carry both.
 - No card → short kebab slug, e.g. `npm-policy`.
 - The name is used for the worktree dir (`.claude/worktrees/<name>`), the branch (`worktree-<name>`),
   and the scratch file (`<name>-scratch.md`).
@@ -40,19 +42,20 @@ too — its project rules (state file, dev branch, ownership) take precedence ov
 
 ## 3. Write the brief
 
-**One pipeline, two modes.** Every stream runs the same pipeline: interpret → plan → implement → validate →
+**One pipeline, three modes.** Every stream runs the same pipeline: interpret → plan → implement → validate →
 subagent review → **test gate** (test-push of the worktree build) → MR `mr/<name>` → approval →
 merge-and-deploy → live re-test. The modes differ only in the **checkpoints**:
 
-| | regular `/delegate` | `/delegate --auto` |
-|---|---|---|
-| session | plan mode, PJF in the pane | bypass, runs alone |
-| repro flow (defects) | yes, waits for PJF | no |
-| requirements guide | yes, PJF refines it; frozen when agreed / at plan approval | yes, frozen once the plan is written, no wait |
-| plan approval | ExitPlanMode, PJF approves | written to scratch, no wait |
-| questions | asked in the pane | SendMessage orchestrator → relayed |
-| test-push | orchestrator, after PJF says go | orchestrator, pre-authorised |
-| MR | open-gitlab-mr, PJF confirms fields | pre-authorised (+ Teams under `--notify`) |
+| | regular `/delegate` | `/delegate --auto` | `/delegate --express` |
+|---|---|---|---|
+| session | plan mode, PJF in the pane | bypass, runs alone | as `--auto` |
+| repro flow (defects) | yes, waits for PJF | no | no |
+| requirements guide | yes, PJF refines it; frozen when agreed / at plan approval | yes, frozen once the plan is written, no wait | as `--auto` |
+| plan approval | ExitPlanMode, PJF approves | written to scratch, no wait | as `--auto` |
+| questions | asked in the pane | SendMessage orchestrator → relayed, stream waits | as `--auto` |
+| test-push | orchestrator, after PJF says go | orchestrator, pre-authorised | orchestrator, pre-authorised, on "ready" |
+| test gate | PJF tests before MR | PJF tests before MR | none: PJF tests after the MR opens |
+| MR | open-gitlab-mr, PJF confirms fields | pre-authorised, after PJF's go (+ Teams under `--notify`) | pre-authorised, right after the push (+ Teams under `--notify`) |
 
 Write the brief to your scratchpad, then pass it to the spawn script (it lands as `STREAM-BRIEF.md` in the
 worktree root — durable even if a cross-session message is lost). Regular template:
@@ -222,6 +225,31 @@ merges into <base>, no pushing any branch other than `mr/<name>`, never `git add
 out bigger than a small change, stop and tell the orchestrator.
 ```
 
+### Express (`/delegate --express …`)
+
+`--auto` without the test gate: the stream runs from card to open MR in one go, and PJF tests the
+test-pushed build afterwards, from the MR + guide link. Everything else is `--auto` (eligibility, dev-branch
+sync, launch, authorisation, hard limits, `--notify`). Questions still stop the stream: an unclear
+requirement waits for PJF's answer through you, never a guess.
+
+- On "ready": dry-run then `test-push.sh push <name>` straight away (pre-authorised), record status
+  `testing`, and reply "pushed" (or the failure: then the stream waits, as in `--auto`).
+- On the MR link: record `mr-open !<iid>` and send PJF the MR link, test flow and guide link together. His
+  fixes go back to the stream (commit, update the same MR, you re-push); his approval starts §6.
+
+Express brief = the auto brief with steps 5–6 replaced:
+
+```markdown
+5. **Test build** (scoped as in --auto): write the test flow + guide (test-guide skill), then `SendMessage`
+   the orchestrator "ready" + the flow + guide link + any list/group change PJF must push himself. WAIT
+   only for its "pushed" reply (it test-pushes your committed build; PJF tests later). Never push to the
+   platform yourself.
+6. **MR**, straight after "pushed": open-gitlab-mr skill, *pre-authorised* mode — source `mr/<name>`,
+   target `<target>`, push ONLY `mr/<name>`. Cherry-pick conflict → stop and tell the orchestrator.
+   Teams: <channel>   ← include only under `--notify`
+   Fixes PJF asks for later: commit, push `mr/<name>` again (same MR), tell the orchestrator.
+```
+
 ## Pre-MR test push (`test-push.sh`)
 
 Streams are tested on the platform from their own worktree before any MR, so a misread card is caught
@@ -260,7 +288,7 @@ anyway, only on his go.
 test together. `push` refuses an asset another stream claims (test → merge/release that one first), and
 refuses when dev changed an asset since the stream branched (pushing would revert dev's work live — have
 the stream `git merge dev` first). Lists and groups are listed, never pushed: PJF does those. Tables are pushed first: a view push does create a missing table and its columns, but with default settings (incident-dependent), ignoring `incidentIndependent` in the table's config.json; only a table push applies those.
-Pushing is pre-authorised in `--auto` mode; otherwise ask PJF. Either way the script checks `weboard dev`.
+Pushing is pre-authorised in `--auto` and `--express` mode; otherwise ask PJF. Either way the script checks `weboard dev`.
 All of this is dev only (the scripts unset inherited `WE_*` vars so `.env` wins). Assets are keyed
 `<board dir>/<asset>`, so repos with several `boards/*/` work. Demo is `npm run <abbr>-push:demo -- "<asset>"`
 in the repo, run by PJF by hand (no confirmation prompt — a bare run pushes the whole board). Streams never run it.
@@ -322,4 +350,4 @@ its own tmux session (`orch`) that routes his instructions to you by `SendMessag
 ## Reporting to PJF
 
 One line per stream (name — card title — status/next action). Lead with what he must act on. No method
-narration.
+narration. Express streams: one line with the MR link + guide link, marked "test-pushed, untested".
