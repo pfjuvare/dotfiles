@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # spawn-stream.sh — open a delegated work stream: git worktree + tmux window + Claude session.
 #
-# Layout of the new tmux window (named <name>-<desc>, or <name> without --desc):
+# Layout of the new tmux window (named [<kind>-]<name>[-<desc>]):
 #   +---------+-------------------+---------+
 #   |         |                   |  nvim   |
 #   |  shell  |  claude (50%)     | <name>- |
@@ -10,13 +10,15 @@
 #   Sides split the other 50% evenly. Target the claude pane by the id printed below, not by index.
 #
 # Usage:
-#   spawn-stream.sh <name> --brief <file> [--desc <slug>] [--base <branch>] [--session <tmux-session>]
+#   spawn-stream.sh <name> --brief <file> [--desc <slug>] [--kind auto|express] [--base <branch>] [--session <tmux-session>]
 #                   [--mode plan|bypass|default] [--prompt <text>] [--ui tmux|vscode]
 #
 #   <name>     stream id, e.g. uat-3sJx4mjm. Worktree: <repo>/.claude/worktrees/<name>,
 #              branch: worktree-<name> (the `claude -w` convention).
 #   --desc     tiny task tag appended to the tmux window name only, e.g. workshops ->
 #              window uat-3sJx4mjm-workshops. 1-2 words, kebab-case, max 12 chars.
+#   --kind     auto|express: prefixes the tmux window name only, e.g. auto-uat-3sJx4mjm-workshops.
+#              Omit for regular streams.
 #   --brief    file copied to <worktree>/STREAM-BRIEF.md (the durable task brief). Required.
 #   --base     branch to cut from (default: the main checkout's current branch).
 #   --session  tmux session for the window (default: the current session).
@@ -32,18 +34,19 @@ set -euo pipefail
 
 die() { echo "spawn-stream: $*" >&2; exit 1; }
 
-name="" desc="" brief="" base="" session="" mode="plan" ui=${DELEGATE_UI:-tmux}
+name="" desc="" kind="" brief="" base="" session="" mode="plan" ui=${DELEGATE_UI:-tmux}
 prompt="Read STREAM-BRIEF.md in the worktree root and follow it."
 while [ $# -gt 0 ]; do
   case "$1" in
     --brief) brief="$2"; shift 2 ;;
     --desc) desc="$2"; shift 2 ;;
+    --kind) kind="$2"; shift 2 ;;
     --base) base="$2"; shift 2 ;;
     --session) session="$2"; shift 2 ;;
     --mode) mode="$2"; shift 2 ;;
     --prompt) prompt="$2"; shift 2 ;;
     --ui) ui="$2"; shift 2 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     -*) die "unknown flag $1" ;;
     *) [ -z "$name" ] || die "unexpected arg $1"; name="$1"; shift ;;
   esac
@@ -52,7 +55,8 @@ done
 [ -n "$name" ] || die "name required"
 [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "name must be [A-Za-z0-9._-]"
 [ -z "$desc" ] || [[ "$desc" =~ ^[a-z0-9]+(-[a-z0-9]+)?$ && ${#desc} -le 12 ]] || die "--desc must be 1-2 kebab-case words, max 12 chars"
-window="$name${desc:+-$desc}"
+case "$kind" in ""|auto|express) ;; *) die "--kind must be auto|express" ;; esac
+window="${kind:+$kind-}$name${desc:+-$desc}"
 [ -n "$brief" ] && [ -f "$brief" ] || die "--brief <file> required"
 [[ "$prompt" != *"'"* ]] || die "--prompt must not contain single quotes"
 case "$ui" in tmux|vscode) ;; *) die "--ui must be tmux|vscode" ;; esac

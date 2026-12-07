@@ -39,6 +39,9 @@ too — its project rules (state file, dev branch, ownership) take precedence ov
 - Also pick a **desc**: the most concise tag for the task — 1–2 kebab-case words, ≤12 chars, e.g.
   `workshops`, `pass-expiry`. Passed as `--desc`, it's appended to the tmux window name only
   (`uat-3sJx4mjm-workshops`) so the taskbar stays readable without crowding it.
+- **Mode prefix on the window**: auto and express streams pass `--kind auto|express`, which prefixes the
+  window name only (`auto-uat-3sJx4mjm-workshops`, `express-uat-3sJx4mjm-workshops`), so the mode shows in
+  the taskbar. Regular streams get no prefix. The name, worktree, branches and scratch file never carry it.
 
 ## 3. Write the brief
 
@@ -125,7 +128,7 @@ any drifted asset that stream is likely to touch: its test-push will stop on it 
 `--overwrite-live` / coordinate. Never resolve drift by assuming which side is right.
 
 ```bash
-~/.claude/skills/delegate/spawn-stream.sh <name> --desc <desc> --brief <scratchpad>/<name>.md [--base <branch>] [--mode plan] [--ui tmux|vscode]
+~/.claude/skills/delegate/spawn-stream.sh <name> --desc <desc> [--kind auto|express] --brief <scratchpad>/<name>.md [--base <branch>] [--mode plan] [--ui tmux|vscode]
 ```
 
 `--ui vscode` (or `DELEGATE_UI=vscode`) is for VS Code users: instead of a tmux window it opens the
@@ -169,7 +172,7 @@ push its own `mr/<name>` branch and open an MR (no per-push ask), for YOU to pus
   `git merge-base --is-ancestor origin/<dev> <dev>`, `git push origin <dev>` (own Bash call; never
   `--force`). If it's not a fast-forward (someone else pushed), stop and tell PJF. Repeat before a stream
   opens its MR if the dev branch has moved since launch (e.g. another stream's work merged).
-- **Launch** with `--mode bypass` and the auto brief below (swap it for the plan-mode instructions in §3).
+- **Launch** with `--mode bypass --kind auto` (express: `--kind express`) and the auto brief below (swap it for the plan-mode instructions in §3).
 - **You are the escalation point.** Streams `SendMessage` you questions. Answer yourself only when the
   card, repo, memory or an earlier PJF answer settles it; otherwise ask PJF (one line per question, card
   named) and relay his answer verbatim-in-substance. Never invent requirements to keep a stream moving.
