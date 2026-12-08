@@ -115,10 +115,11 @@ changes, non-mergeable MR, a local branch that can't fast-forward (local-only co
 PJF), `weboard dev` running, or any push not reporting success (push errors are never non-blocking).
 
 New assets push fine by name (order: resources → `Util - Schema - *` views → other views). It also clears any
-`delegate/test-push.sh` claims on the assets it pushed, warning if another stream's test build is overwritten. Still needs PJF's explicit go (the script lists
-them as "needs PJF" and doesn't push them): `board-tables/` schema changes, `lists/` (webeoc-lists — destructive), and webeoc-groups changes
-(`groups/*.json`, permission renames → re-grant; `push --overwrite` is non-atomic). Last, it prints the MR's
-`## How to test` section. Report: merged sha, assets pushed, needs-PJF items, and those test steps (relay them
+`delegate/test-push.sh` claims on the assets it pushed, warning if another stream's test build is overwritten. It lists, but doesn't push, `lists/`
+and `groups/*.json` ("push separately"): push those yourself in the same deploy with `webeoc-lists` (new list: no
+`--overwrite`; existing: `--overwrite`, destructive, never re-run) and `webeoc-groups` (drift compare first, `push
+--overwrite` is non-atomic). `board-tables/` schema changes still need PJF's explicit go. Last, it prints the MR's
+`## How to test` section. Report: merged sha, assets pushed, lists/groups pushed, tables needing PJF, and those test steps (relay them
 verbatim so PJF can re-test live).
 
 Lower-level: `gitlab-mr.sh status <iid>` / `gitlab-mr.sh merge <iid>` / `gitlab-mr.sh description <iid> [--section <heading>]`.

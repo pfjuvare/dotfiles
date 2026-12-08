@@ -96,8 +96,8 @@ Old items tagged `[CLOSE-OUT: …]` mean `mr + merge + close`.
   remaining steps verbatim ("PJF approves (test guide) for <name>: merge-and-deploy and close out, MR
   <link>"). Reply in the guide `--pending` with the MR link.
 - A later request for the same stream (e.g. `merge + close` after an earlier `mr`) uses the MR already open.
-- Stop and reply with the question instead of acting on: a "needs PJF" item from merge-and-deploy (lists,
-  groups), a failed dry run or merge conflict, unticked or stale steps, or anything still open in the
+- Stop and reply with the question instead of acting on: a `board-tables/` item from merge-and-deploy, a groups drift
+  difference, a failed dry run or merge conflict, unticked or stale steps, or anything still open in the
   stream's scratch. Approval to close isn't approval to skip those.
 
 ## 3. Reply in the guide

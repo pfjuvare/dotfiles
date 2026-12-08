@@ -43,10 +43,13 @@
 # <git-common-dir>/test-snapshots/<stream>/ and keeps the live version of each asset the stream takes.
 # `before` and `release --restore` push that snapshot back, so the platform returns to exactly what was
 # live, colleagues' changes included. Claims from before snapshots existed fall back to the dev version.
-# Disjoint streams can be under test at the same time. lists/ and groups/ are listed, not pushed.
+# Disjoint streams can be under test at the same time. lists/ and groups/ are listed, not pushed: the
+# orchestrator pushes them with webeoc-lists / webeoc-groups as part of the same test push.
 # board-tables/ are pushed FIRST: a view push creates a missing table but with default settings (incident-
 # DEPENDENT), ignoring the table's config.json (e.g. incidentIndependent); only the table push applies it.
-# Schema views (`Util - Schema - *`) are pushed before other views so new columns exist first.
+# A NEW table can't be created by a table push ("does not exist"): it's retried after the views create it.
+# Schema views (`Util - Schema - *`) are pushed before other views so new columns exist first, then views new
+# to the stream, then changed ones: a viewlink resolves its target at upload, so a link to a new view would be dead.
 set -euo pipefail
 
 die() { echo "test-push: $*" >&2; exit 1; }
@@ -69,7 +72,7 @@ kname() { printf '%s' "${1#*/}"; }
 
 weboard_running() { ps -eo args | grep -qiE '^[^ ]*(node[^ ]* )?[^ ]*weboard[^ ]* dev( |$)'; }
 
-# assets <repo-dir> <base> <head> → "kind<TAB><dir>/<name>" lines (kind: table|res|schema|view|manual)
+# assets <repo-dir> <base> <head> → "kind<TAB><dir>/<name>" lines (kind: table|res|schema|newview|view|manual)
 assets() {
   git -C "$1" diff --name-only "$2" "$3" -- boards groups | while IFS= read -r f; do
     case "$f" in groups/*.json) printf 'manual\t%s\n' "$f"; continue ;; esac   # webeoc-groups, non-atomic
@@ -78,7 +81,9 @@ assets() {
     case "$kind" in
       board-resources) printf 'res\t%s/%s\n' "$dir" "$name" ;;
       board-displays|board-inputs)
-        case "$name" in "Util - Schema - "*) printf 'schema\t%s/%s\n' "$dir" "$name" ;; *) printf 'view\t%s/%s\n' "$dir" "$name" ;; esac ;;
+        case "$name" in "Util - Schema - "*) printf 'schema\t%s/%s\n' "$dir" "$name" ;;
+          *) if git -C "$1" cat-file -e "$2:boards/$dir/$kind/$name" 2>/dev/null; then printf 'view\t%s/%s\n' "$dir" "$name"
+             else printf 'newview\t%s/%s\n' "$dir" "$name"; fi ;; esac ;;   # new views go first: a viewlink resolves its target at upload
       board-tables) printf 'table\t%s/%s\n' "$dir" "$name" ;;                         # settings only land via a table push
       lists) printf 'manual\t%s/%s\n' "$dir" "$rel" ;;
     esac
@@ -90,9 +95,23 @@ assets() {
 do_push() {
   local repo=$1; shift
   weboard_running && die "weboard dev is running — not pushing"
+  local later=() k a dir out
   for k in "$@"; do
     a=$(kname "$k"); dir="$repo/boards/$(kdir "$k")"
-    out=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a") || { echo "$out"; die "push failed: $k"; }  # env -u: dev .env only, never inherited (e.g. Test) creds
+    if ! out=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1); then  # env -u: dev .env only, never inherited (e.g. Test) creds
+      # A NEW table can't be created by a table push; the first view push that uses it creates it (default
+      # settings), so retry the table after the views to apply its config.json.
+      if [ -d "$dir/board-tables/$a" ] && grep -qF "'$a' does not exist" <<<"$out"; then
+        echo "  $k is new: pushing it after the views (they create it)"; later+=("$k"); continue
+      fi
+      echo "$out"; die "push failed: $k"
+    fi
+    echo "$out" | grep -qF "$a successfully pushed" || { echo "$out"; die "push of $k didn't report success"; }
+    echo "  pushed $k"
+  done
+  for k in ${later[@]+"${later[@]}"}; do
+    a=$(kname "$k"); dir="$repo/boards/$(kdir "$k")"
+    out=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1) || { echo "$out"; die "push failed: $k (new table: no pushed view created it)"; }
     echo "$out" | grep -qF "$a successfully pushed" || { echo "$out"; die "push of $k didn't report success"; }
     echo "  pushed $k"
   done
@@ -249,7 +268,7 @@ set_state() {
   awk -F'\t' -v s="$1" -v st="$2" 'BEGIN{OFS="\t"} $2==s{$5=st} {print}' "$slots" >"$tmp"; mv "$tmp" "$slots"
 }
 
-ordered() { awk -F'\t' '$1=="table"{print 0"\t"$2} $1=="res"{print 1"\t"$2} $1=="schema"{print 2"\t"$2} $1=="view"{print 3"\t"$2}' | sort | cut -f2; }
+ordered() { awk -F'\t' '$1=="table"{print 0"\t"$2} $1=="res"{print 1"\t"$2} $1=="schema"{print 2"\t"$2} $1=="newview"{print 3"\t"$2} $1=="view"{print 4"\t"$2}' | sort | cut -f2; }
 
 cmd=${1:-}; shift || true
 case "$cmd" in
@@ -275,7 +294,7 @@ case "$cmd" in
     done
     echo "$stream @ $(git -C "$wt" log --oneline -1 HEAD)"
     printf 'push:  %s\n' "${push[@]}"
-    [ ${#manual[@]} -eq 0 ] || printf 'needs PJF: %s\n' "${manual[@]}"
+    [ ${#manual[@]} -eq 0 ] || printf 'push separately: %s\n' "${manual[@]}"
     [ ${#bad[@]} -eq 0 ] || { printf 'blocked: %s\n' "${bad[@]}" >&2; exit 1; }
     [ $dry -eq 0 ] || exit 0
     weboard_running && die "weboard dev is running — not pushing"

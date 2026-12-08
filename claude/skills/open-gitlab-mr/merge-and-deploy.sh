@@ -16,8 +16,8 @@
 # against them — a view pushed before a new resource it references 403s), then `Util - Schema - *` views
 # (new columns), then the rest. Clears ../delegate/test-push.sh claims on what it pushed (warns if another
 # stream's test build gets overwritten).
-# NOT pushed automatically (listed as "needs PJF"): board-tables/ (schema), lists/ (webeoc-lists, destructive),
-# and groups/*.json at the repo root (webeoc-groups push — non-atomic) or any other groups change.
+# NOT pushed by this script (listed as "push separately"): lists/ and groups/*.json — the orchestrator pushes
+# those itself with webeoc-lists / webeoc-groups as part of the deploy; board-tables/ (schema) — ask PJF.
 # Finally prints the MR description's "How to test" (or "Test steps") section for the live re-test.
 set -euo pipefail
 
@@ -108,7 +108,7 @@ if [ -s "$slots" ]; then
     awk -F'\t' -v a="$a" -v s="$src_stream" '$1==a && $2!=s{print "warning: "a" is under test from "$2" — this deploy overwrites it; re-run test-push.sh push "$2}' "$slots"
   done
 fi
-[ ${#manual[@]} -eq 0 ] || printf 'needs PJF: %s\n' "${manual[@]}"
+[ ${#manual[@]} -eq 0 ] || printf 'push separately: %s\n' "${manual[@]}"
 # the MR's own test steps, replayed for the live re-test after deploy
 test_steps() {
   local t

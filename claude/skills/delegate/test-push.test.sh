@@ -20,6 +20,10 @@ plat="${FAKE_PLATFORM:?}/$(cat webeoc.board.json)"
 case "$1" in
   push)
     d=$(ls -d board-*/"$2" 2>/dev/null | head -1); f=$(ls -d "$d"/* | grep -v /config.json | head -1); [ -n "$f" ] || f="$d/config.json"
+    # like the real CLI: a table push can't create a table; a view push creates the table it uses
+    # (FAKE_VIEW_TABLE names it), with default settings
+    case "$d" in board-tables/*) [ -d "$plat/$d" ] || { echo "'$2' does not exist." >&2; exit 1; } ;;
+      *) [ -z "${FAKE_VIEW_TABLE:-}" ] || mkdir -p "$plat/board-tables/$FAKE_VIEW_TABLE" ;; esac
     echo "$2=$(head -1 "$f")" >>"$WEBOARD_LOG"
     mkdir -p "$plat/$(dirname "$d")"; rm -rf "${plat:?}/${d:?}"; cp -R "$d" "$plat/$(dirname "$d")/"
     echo "$2 successfully pushed" ;;
@@ -195,5 +199,29 @@ check "baseline: fast-forwards local dev to origin/dev" '[ "$(git rev-parse dev)
 check "baseline: attributes the drifted view to the branch it matches" 'grep -q "b1/View A.*differs.*origin/colleague" <<<"$out"'
 check "baseline: flags a live-only asset that is on no branch" 'grep -q "b1/Stray.js.*live only.*no GitLab branch" <<<"$out"'
 check "baseline: pulls once and pushes nothing" '[ "$(wc -l <"$PULL_LOG")" -eq 1 ] && [ ! -s "$WEBOARD_LOG" ]'
+
+# a stream adding a NEW table: the table push fails until a view push has created the table, so it is
+# retried after the views (its settings, e.g. incidentIndependent, only land via the table push)
+git worktree add -q .claude/worktrees/nt -b worktree-nt
+( cd .claude/worktrees/nt
+  mkdir -p "boards/b1/board-tables/NewTbl" "boards/b1/board-displays/View N"
+  echo new-tbl >"boards/b1/board-tables/NewTbl/config.json"; echo new-view >"boards/b1/board-displays/View N/view.xhtml"
+  git add -A; git commit -qm newtbl )
+: >"$WEBOARD_LOG"
+set +e; out=$(FAKE_VIEW_TABLE=NewTbl "$TP" push nt 2>&1); rc=$?; set -e
+check "push: a new table is pushed after the view that creates it" '[ $rc -eq 0 ] && [ "$(cat "$WEBOARD_LOG" | tr "\n" " ")" = "View N=new-view NewTbl=new-tbl " ]'
+check "push: a new table that still doesn't exist after the views fails the push" '( cd .claude/worktrees/nt && mkdir -p boards/b1/board-tables/Ghost && echo g >boards/b1/board-tables/Ghost/config.json && git add -A && git commit -qm ghost ) && ! FAKE_VIEW_TABLE=NewTbl "$TP" push nt >/dev/null 2>&1'
+"$TP" release nt >/dev/null 2>&1 || true
+
+# a stream adding a NEW view (Z New) and linking to it from an EXISTING view (View A): a viewlink resolves its
+# target at upload, so the new view must be live before the view that links to it
+git worktree add -q .claude/worktrees/nv -b worktree-nv dev
+( cd .claude/worktrees/nv
+  mkdir -p "boards/b1/board-displays/Z New"; echo z-new >"boards/b1/board-displays/Z New/view.xhtml"
+  echo links-to-z >"boards/b1/board-displays/View A/view.xhtml"
+  git add -A; git commit -qm newview )
+: >"$WEBOARD_LOG"
+"$TP" push nv --overwrite-live >/dev/null 2>&1 || true
+check "push: a new view goes before the changed views that may link to it" '[ "$(cat "$WEBOARD_LOG" | tr "\n" " ")" = "Z New=z-new View A=links-to-z " ]'
 
 echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

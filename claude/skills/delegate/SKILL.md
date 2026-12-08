@@ -95,7 +95,7 @@ You are in **plan mode**. Do NOT edit files or implement anything yet.
    (CLAUDE.md, memory). Fix confirmed findings; commit.
 7. **Test gate** (scope it to what you changed; for QA tickets, one section per reported defect: test-guide
    skill, "Scope"): give PJF a concise test flow here (position, steps, expected) + its guide link (test-guide
-   skill) + any list/group change he must push himself, and `SendMessage` the orchestrator
+   skill) + any list/group change in the build (the orchestrator pushes those with the test push), and `SendMessage` the orchestrator
    (`<orchestrator-session>`) "ready to test" + the same flow and link. The orchestrator test-pushes your committed build once PJF says go. Fix → commit → tell it.
 8. **MR** on PJF's go after testing: follow the open-gitlab-mr skill (source `mr/<name>`, target `<target>`,
    its description template). Once it's created, **offer PJF the Teams post** (open-gitlab-mr "Teams review
@@ -215,7 +215,7 @@ You are an **autonomous** stream (bypass mode). Take the card end to end without
    project rules (CLAUDE.md, memory). Fix confirmed findings; commit.
 5. **Test gate** (scope it to what you changed; QA tickets: per reported defect, test-guide skill "Scope"):
    `SendMessage` the orchestrator "ready to test" + a concise test flow (position, steps,
-   expected) + its guide link (test-guide skill) + any list/group change PJF must push himself. WAIT. The orchestrator test-pushes your
+   expected) + its guide link (test-guide skill) + any list/group change in the build (the orchestrator pushes it). WAIT. The orchestrator test-pushes your
    committed build and PJF tests it. Fixes come back through the orchestrator: fix, commit, tell it
    (it re-pushes). Only on PJF's go → step 6. Never push to the platform yourself.
 6. **MR**: follow the open-gitlab-mr skill in *pre-authorised* mode — source `mr/<name>`, target `<target>`.
@@ -244,7 +244,7 @@ Express brief = the auto brief with steps 5–6 replaced:
 
 ```markdown
 5. **Test build** (scoped as in --auto): write the test flow + guide (test-guide skill), then `SendMessage`
-   the orchestrator "ready" + the flow + guide link + any list/group change PJF must push himself. WAIT
+   the orchestrator "ready" + the flow + guide link + any list/group change in the build (the orchestrator pushes it). WAIT
    only for its "pushed" reply (it test-pushes your committed build; PJF tests later). Never push to the
    platform yourself.
 6. **MR**, straight after "pushed": open-gitlab-mr skill, *pre-authorised* mode — source `mr/<name>`,
@@ -290,7 +290,9 @@ anyway, only on his go.
 **One live version per asset, not one worktree at a time.** Streams touching disjoint assets can be under
 test together. `push` refuses an asset another stream claims (test → merge/release that one first), and
 refuses when dev changed an asset since the stream branched (pushing would revert dev's work live — have
-the stream `git merge dev` first). Lists and groups are listed, never pushed: PJF does those. Tables are pushed first: a view push does create a missing table and its columns, but with default settings (incident-dependent), ignoring `incidentIndependent` in the table's config.json; only a table push applies those.
+the stream `git merge dev` first). Lists and groups are listed ("push separately"), not pushed by the script: push them yourself in the same go,
+with `webeoc-lists` (a new list without `--overwrite`; an existing one `--overwrite`, destructive, never re-run) and
+`webeoc-groups` (drift compare the group first; a difference is flagged to PJF, never resolved by assumption). Tables are pushed first: a view push does create a missing table and its columns, but with default settings (incident-dependent), ignoring `incidentIndependent` in the table's config.json; only a table push applies those. A NEW table can't be created by a table push: test-push retries it after the views (which create it). Views new to the stream go before changed ones, since a viewlink resolves its target at upload.
 Pushing is pre-authorised in `--auto` and `--express` mode; otherwise ask PJF. Either way the script checks `weboard dev`.
 All of this is dev only (the scripts unset inherited `WE_*` vars so `.env` wins). Assets are keyed
 `<board dir>/<asset>`, so repos with several `boards/*/` work. Demo is `npm run <abbr>-push:demo -- "<asset>"`
@@ -313,7 +315,7 @@ if a merged change isn't live there, check the watcher first.
    1. `merge-and-deploy.sh <iid> --dry-run`, then for real, from the main checkout on dev. It merges on
       GitLab, pulls the remote back into local dev (fast-forward), and `weboard push`es each changed view /
       resource (it also clears the stream's test-push claims).
-   2. Relay what it printed: assets pushed, any "needs PJF" items (lists, groups — ask), and the MR's
+   2. Relay what it printed: assets pushed, the lists/groups you pushed with it, any `board-tables/` item (ask), and the MR's
       **How to test** steps verbatim, plus the stream's guide link, so he re-tests the merged build live.
    3. On his OK → close the stream (step 3). A failed re-test → a fix stream (or the same stream, new MR).
 3. Prune only when: the work is merged (for MR streams, check the MR, since `mr/<name>` is cherry-picked),
