@@ -224,4 +224,24 @@ git worktree add -q .claude/worktrees/nv -b worktree-nv dev
 "$TP" push nv --overwrite-live >/dev/null 2>&1 || true
 check "push: a new view goes before the changed views that may link to it" '[ "$(cat "$WEBOARD_LOG" | tr "\n" " ")" = "Z New=z-new View A=links-to-z " ]'
 
+# a view saved before a column it joins existed keeps a compile error until it is saved again: after
+# the push, test-push asks the platform for view errors and re-pushes each broken view once
+cat >"$T/bin/fake-view-errors" <<'EOF2'
+#!/usr/bin/env bash
+# args: <board dir> <kind:name>...; prints "<name><TAB><error>" for each view listed in $FAKE_BROKEN
+shift; for spec in "$@"; do n=${spec#*:}; grep -qxF "$n" "$FAKE_BROKEN" 2>/dev/null && printf '%s\tInvalid column name\n' "$n"; done; exit 0
+EOF2
+chmod +x "$T/bin/fake-view-errors"
+git worktree add -q .claude/worktrees/ve -b worktree-ve dev
+( cd .claude/worktrees/ve
+  mkdir -p "boards/b1/board-displays/View E"; echo ve >"boards/b1/board-displays/View E/view.xhtml"
+  git add -A; git commit -qm ve )
+echo "View E" >"$T/broken"; : >"$WEBOARD_LOG"
+set +e; out=$(TP_VIEW_ERRORS="$T/bin/fake-view-errors" FAKE_BROKEN="$T/broken" "$TP" push ve --overwrite-live 2>&1); rc=$?; set -e
+check "push: a view the platform reports broken is re-pushed once, then the push fails if it still is" '[ "$(grep -c "^View E=" "$WEBOARD_LOG")" = 2 ] && [ $rc -ne 0 ] && grep -q "View E" <<<"$out"'
+: >"$T/broken"; : >"$WEBOARD_LOG"
+set +e; TP_VIEW_ERRORS="$T/bin/fake-view-errors" FAKE_BROKEN="$T/broken" "$TP" push ve --overwrite-live >/dev/null 2>&1; rc=$?; set -e
+check "push: no view errors → each view pushed once, push succeeds" '[ $rc -eq 0 ] && [ "$(grep -c "^View E=" "$WEBOARD_LOG")" = 1 ]'
+"$TP" release ve >/dev/null 2>&1 || true
+
 echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

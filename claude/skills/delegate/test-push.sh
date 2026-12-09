@@ -48,6 +48,8 @@
 # board-tables/ are pushed FIRST: a view push creates a missing table but with default settings (incident-
 # DEPENDENT), ignoring the table's config.json (e.g. incidentIndependent); only the table push applies it.
 # A NEW table can't be created by a table push ("does not exist"): it's retried after the views create it.
+# After a push, views the platform reports compile errors for (view-errors.py, boards/v2 viewErrors) are
+# re-pushed once: a view saved before a column it joins existed stays broken until it's saved again.
 # Schema views (`Util - Schema - *`) are pushed before other views so new columns exist first, then views new
 # to the stream, then changed ones: a viewlink resolves its target at upload, so a link to a new view would be dead.
 set -euo pipefail
@@ -114,6 +116,35 @@ do_push() {
     out=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1) || { echo "$out"; die "push failed: $k (new table: no pushed view created it)"; }
     echo "$out" | grep -qF "$a successfully pushed" || { echo "$out"; die "push of $k didn't report success"; }
     echo "  pushed $k"
+  done
+  check_view_errors "$repo" "$@"
+}
+
+# check_view_errors <repo-dir> <key>... — WebEOC records a view's compile errors only when that view is saved,
+# so a view saved before a column it joins existed (added by a later view in the same push) stays broken
+# ("This view contains errors"). Ask the platform which pushed views hold errors, re-push those once, and
+# stop if any still do. Can't check (no API access) → warn and carry on.
+check_view_errors() {
+  local repo=$1; shift
+  local chk=${TP_VIEW_ERRORS:-$here/view-errors.py} k a d dir specs out bad again
+  for d in $(for k in "$@"; do kdir "$k"; echo; done | sort -u); do
+    dir="$repo/boards/$d"; specs=()
+    for k in "$@"; do
+      [ "$(kdir "$k")" = "$d" ] || continue; a=$(kname "$k")
+      [ -d "$dir/board-displays/$a" ] && specs+=("displayviews:$a")
+      [ -d "$dir/board-inputs/$a" ] && specs+=("inputviews:$a")
+    done
+    [ ${#specs[@]} -gt 0 ] || continue
+    out=$(env $(compgen -v | sed -n "s/^WE_/-u WE_/p") "$chk" "$dir" "${specs[@]}") || { echo "  warning: couldn't read view errors for $d (not re-checked)"; continue; }
+    [ -n "$out" ] || continue
+    mapfile -t bad < <(cut -f1 <<<"$out")
+    echo "  view errors after the push (re-pushing once): ${bad[*]}"
+    for a in "${bad[@]}"; do
+      out2=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1) || { echo "$out2"; die "re-push failed: $d/$a"; }
+      echo "  re-pushed $d/$a"
+    done
+    again=$(env $(compgen -v | sed -n "s/^WE_/-u WE_/p") "$chk" "$dir" "${specs[@]}") || { echo "  warning: couldn't re-read view errors for $d"; continue; }
+    [ -z "$again" ] || { echo "$again" >&2; die "views still report errors after a re-push (see above)"; }
   done
 }
 
