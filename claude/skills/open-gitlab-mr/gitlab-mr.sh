@@ -12,7 +12,7 @@
 #                                              print the MR description (or one `## <heading>` section)
 #   gitlab-mr.sh merge <iid>                   merge an MR (only when PJF has asked for that MR)
 #   gitlab-mr.sh notify <iid> [--channel <c>] [--note <text>] [--dry-run]
-#                                              post a review request card for the MR to a Teams channel
+#                                              post a review request card for the MR to a Teams channel (with a random dog photo)
 #
 # Remote: `origin` (override with GITLAB_REMOTE). Host/project are derived from its URL
 # (ssh://git@host:port/group/proj.git, git@host:group/proj.git, https://host/group/proj.git).
@@ -147,7 +147,10 @@ case "$cmd" in
     [ -n "$hook" ] || die "TEAMS_WEBHOOK_URL not set in $teamsenv"
     sig=$(sed -n 's/^TEAMS_SIGNATURE=//p' "$teamsenv" | tr -d '"')
     [ -n "$sig" ] || sig="$(git config user.name | cut -d' ' -f1)'s agent wrote this message"
-    card=$(gl "$api/projects/$project/merge_requests/$iid" | jq --arg path "$path" --arg note "$note" --arg sig "$sig" '{
+    # Random dog photo for the card (dog.ceo); the card posts without one if the API doesn't answer in 5s.
+    dog=$(curl -sS -m 5 https://dog.ceo/api/breeds/image/random 2>/dev/null | jq -r 'select(.status=="success") | .message // empty' 2>/dev/null || true)
+    case "$dog" in https://*) ;; *) dog="" ;; esac
+    card=$(gl "$api/projects/$project/merge_requests/$iid" | jq --arg path "$path" --arg note "$note" --arg sig "$sig" --arg dog "$dog" '{
       type: "message",
       attachments: [{
         contentType: "application/vnd.microsoft.card.adaptive",
@@ -161,7 +164,8 @@ case "$cmd" in
               { title: "Repo", value: ($path | split("/") | last) },
               { title: "Branch", value: "\(.source_branch) → \(.target_branch)" },
               { title: "Author", value: .author.name } ] }
-          ] + (if $note == "" then [] else [{ type: "TextBlock", text: $note, wrap: true }] end) + [
+          ] + (if $note == "" then [] else [{ type: "TextBlock", text: $note, wrap: true }] end)
+            + (if $dog == "" then [] else [{ type: "Image", url: $dog, size: "Large", altText: "A random dog", horizontalAlignment: "Center" }] end) + [
             { type: "TextBlock", text: $sig, isSubtle: true, size: "Small", wrap: true }
           ]),
           actions: [{ type: "Action.OpenUrl", title: "Open MR", url: .web_url }]
