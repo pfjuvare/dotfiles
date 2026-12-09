@@ -110,6 +110,10 @@ Then a normal `<div data-mdb-datepicker-init="true" data-mdb-input-init="true" d
 
 PJF's `dates.md` Obsidian note (zettelkasten) covers related patterns: `<value-of select="date:formatdate(@field, /data/@webeocdatetimeformat)" />` for details views, SQL `FORMAT(dbo.convert2Local(...), 'dd/MM/yyyy')` expressions for explicit per-expression formatting.
 
+### APAC coding standards — read before writing or reviewing board code
+
+The team's coding standards + review checklist: `~/dotfiles/claude/reference/webeoc-apac-coding-standards.md` (converted from the team doc; also proposed to ai-repo as `.claude/rules/WebEOC - APAC Coding Standards.md`, MR to `dev`). Read it before implementing or reviewing views/resources in any client repo, whether or not the repo has the `ai-skills` submodule. The board's existing conventions win over it (it says so: be consistent). Where it conflicts with ai-repo rules or my own notes (BoardScript for data writes vs `F-JS-20`; `rowcount="0"` vs `F-VIEW-07`; inline JS vs CUI board-resource IIFEs), flag the conflict to PJF rather than picking a side. Once the ai-repo MR merges, repoint this at `~/code/ai-repo/.claude/rules/` and delete the dotfiles copy.
+
 ### WebEOC product source — check it when platform behaviour is unclear
 
 We have **read-only (Reporter)** access to the WebEOC product repo: https://gitlab.juvare.com/webeoc/webeoc (default branch `develop`). Local shallow clone: **`~/code/webeoc-src`** (refresh: `git -C ~/code/webeoc-src pull --depth 1`; if missing: `git clone --depth 1 -b develop https://gitlab.juvare.com/webeoc/webeoc.git ~/code/webeoc-src`). Never commit/push to it.
