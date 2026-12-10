@@ -165,7 +165,7 @@ case "$cmd" in
               { title: "Branch", value: "\(.source_branch) → \(.target_branch)" },
               { title: "Author", value: .author.name } ] }
           ] + (if $note == "" then [] else [{ type: "TextBlock", text: $note, wrap: true }] end)
-            + (if $dog == "" then [] else [{ type: "Image", url: $dog, size: "Large", altText: "A random dog", horizontalAlignment: "Center" }] end) + [
+            + (if $dog == "" then [] else [{ type: "Image", url: $dog, width: "320px", altText: "A random dog", horizontalAlignment: "Center" }] end) + [
             { type: "TextBlock", text: $sig, isSubtle: true, size: "Small", wrap: true }
           ]),
           actions: [{ type: "Action.OpenUrl", title: "Open MR", url: .web_url }]
