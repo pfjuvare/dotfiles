@@ -19,6 +19,7 @@ cat >"$T/bin/weboard" <<'EOF'
 plat="${FAKE_PLATFORM:?}/$(cat webeoc.board.json)"
 case "$1" in
   push)
+    [ "${FAKE_FAIL:-}" = "$2" ] && { echo "Error sending request: TypeError: fetch failed" >&2; exit 1; }
     d=$(ls -d board-*/"$2" 2>/dev/null | head -1); f=$(ls -d "$d"/* | grep -v /config.json | head -1); [ -n "$f" ] || f="$d/config.json"
     # like the real CLI: a table push can't create a table; a view push creates the table it uses
     # (FAKE_VIEW_TABLE names it), with default settings
@@ -243,5 +244,22 @@ check "push: a view the platform reports broken is re-pushed once, then the push
 set +e; TP_VIEW_ERRORS="$T/bin/fake-view-errors" FAKE_BROKEN="$T/broken" "$TP" push ve --overwrite-live >/dev/null 2>&1; rc=$?; set -e
 check "push: no view errors → each view pushed once, push succeeds" '[ $rc -eq 0 ] && [ "$(grep -c "^View E=" "$WEBOARD_LOG")" = 1 ]'
 "$TP" release ve >/dev/null 2>&1 || true
+
+# a re-push that fails partway (network): the assets pushed before the failure are live from the new build
+# but not re-claimed. Re-running must not read them as "someone pushed over it".
+git worktree add -q .claude/worktrees/pf -b worktree-pf dev
+( cd .claude/worktrees/pf
+  mkdir -p "boards/b1/board-displays/P1" "boards/b1/board-displays/P2"
+  echo p1-v1 >"boards/b1/board-displays/P1/view.xhtml"; echo p2-v1 >"boards/b1/board-displays/P2/view.xhtml"
+  git add -A; git commit -qm v1 )
+"$TP" push pf >/dev/null 2>&1
+( cd .claude/worktrees/pf
+  echo p1-v2 >"boards/b1/board-displays/P1/view.xhtml"; echo p2-v2 >"boards/b1/board-displays/P2/view.xhtml"
+  git commit -qam v2 )
+FAKE_FAIL=P2 "$TP" push pf >/dev/null 2>&1 || true
+: >"$WEBOARD_LOG"
+set +e; out=$("$TP" push pf 2>&1); rc=$?; set -e
+check "push: after a push failed partway, the re-run isn't blocked by its own already-pushed assets" '[ $rc -eq 0 ] && grep -q "^P2=p2-v2" "$WEBOARD_LOG"'
+"$TP" release pf >/dev/null 2>&1 || true
 
 echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

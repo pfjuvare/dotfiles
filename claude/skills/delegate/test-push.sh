@@ -232,7 +232,7 @@ conflicts() {
 # test-push last put there (the stream build, or the before version while the stream is on `before`).
 drift() {
   local stream=$1; shift
-  local tmp k d n st sha live want
+  local tmp k d n st sha live want hv
   tmp=$(mktemp -d)
   mapfile -t ddirs < <(printf '%s\n' "$@" | cut -d/ -f1 | sort -u)
   for d in "${ddirs[@]}"; do echo "  live check: pulling the live $d board once" >&2; pull_live "$d" "$tmp/live/$d"; done
@@ -248,7 +248,16 @@ drift() {
       want=$(asset_dir "$tmp/at/$sha/boards/$d" "$n" || true)
     fi
     if [ -z "$live" ]; then printf '%s\tnot on the platform any more (deleted live?)\n' "$k"
-    elif ! same_asset "$live" "$want"; then printf '%s\tlive changed since test-push last pushed it: someone pushed over it during the test\n' "$k"; fi
+    elif ! same_asset "$live" "$want"; then
+      # an earlier push of the build being pushed now got this far and then failed (e.g. network): the asset
+      # is already that build, which isn't anyone else's work
+      if [ -n "${drift_head:-}" ]; then
+        [ -d "$tmp/at/$drift_head/boards/$d" ] || { mkdir -p "$tmp/at/$drift_head"; git -C "$main" archive "$drift_head" -- "boards/$d" 2>/dev/null | tar -x -C "$tmp/at/$drift_head" 2>/dev/null || true; }
+        hv=$(asset_dir "$tmp/at/$drift_head/boards/$d" "$n" || true)
+        [ -n "$hv" ] && same_asset "$live" "$hv" && continue
+      fi
+      printf '%s\tlive changed since test-push last pushed it: someone pushed over it during the test\n' "$k"
+    fi
   done
   rm -rf "${tmp:?}"
 }
@@ -330,7 +339,7 @@ case "$cmd" in
     [ $dry -eq 0 ] || exit 0
     weboard_running && die "weboard dev is running — not pushing"
     held=(); for a in "${push[@]}"; do [ "$(awk -F'\t' -v a="$a" '$1==a{print $2}' "$slots")" = "$stream" ] && held+=("$a"); done
-    stop_on_drift "$stream" $force "${held[@]}"
+    drift_head=$head stop_on_drift "$stream" $force "${held[@]}"
     # Keep what's live before taking an asset; stop if it holds work that isn't on dev.
     fresh=(); for a in "${push[@]}"; do [ -n "$(snap_state "$stream" "$a")" ] || fresh+=("$a"); done
     if [ ${#fresh[@]} -gt 0 ]; then
