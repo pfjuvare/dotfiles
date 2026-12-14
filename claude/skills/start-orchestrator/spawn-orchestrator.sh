@@ -25,6 +25,8 @@
 #              claude column. Existing shell/nvim panes are reused; missing ones are created.
 #   $SCRATCH_EDITOR  editor for the scratch pane (default nvim).
 set -euo pipefail
+cfg="${AGENT_KIT_CONFIG:-$HOME/.config/agent-kit/config.env}"
+[ -f "$cfg" ] && . "$cfg"
 
 die() { echo "spawn-orchestrator: $*" >&2; exit 1; }
 

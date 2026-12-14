@@ -108,6 +108,10 @@ re-asking at each step — his approval covers merge + fast-forward + targeted `
 ~/.claude/skills/open-gitlab-mr/merge-and-deploy.sh <iid>             # do it
 ```
 
+**Dev only:** it refuses, before merging, an MR into an environment branch (`test`, `prod`, `main`…, or any
+branch with its own `.env.<branch>`), and a dev `.env` that points at the test/prod instance. MRs into test or
+prod are merged in GitLab and deployed by hand.
+
 Run from the repo's main checkout on the MR's target branch. It merges (skips if already merged), fast-forwards
 the local target branch, and `weboard push`es each board asset the MR's merge commit changed — one asset per
 call, from the board dir — after checking `weboard dev` isn't running. It stops without pushing on: tracked

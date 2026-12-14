@@ -12,6 +12,8 @@
 # another pane goes left; a missing one is created (nvim opens the dir's only *-scratch.md, if any).
 # Refuses windows with more than 3 panes.
 set -euo pipefail
+cfg="${AGENT_KIT_CONFIG:-$HOME/.config/agent-kit/config.env}"
+[ -f "$cfg" ] && . "$cfg"
 
 msg() { if [ -n "${_ARG:-}" ]; then tmux display-message "tmux-stream-layout: $*"; else echo "tmux-stream-layout: $*"; fi; }
 

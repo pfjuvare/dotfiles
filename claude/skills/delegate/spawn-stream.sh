@@ -31,6 +31,8 @@
 #
 # Run from anywhere inside the repo's MAIN checkout.
 set -euo pipefail
+cfg="${AGENT_KIT_CONFIG:-$HOME/.config/agent-kit/config.env}"
+[ -f "$cfg" ] && . "$cfg"
 
 die() { echo "spawn-stream: $*" >&2; exit 1; }
 

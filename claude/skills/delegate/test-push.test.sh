@@ -13,10 +13,15 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 # fake weboard: `push <asset>` logs "<asset>=<first line of its file>" and copies it to the platform;
 # `pull` copies the platform's board into the current dir and logs "pull".
+# Credentials as weboard >= 2.3 finds them: WE_* already in the environment win; otherwise a REGULAR .env
+# in the cwd; a symlinked .env is ignored. Each call logs "<cmd> <WE_URL>" to $ENV_LOG.
 mkdir -p "$T/bin" "$T/platform"
 cat >"$T/bin/weboard" <<'EOF'
 #!/usr/bin/env bash
 plat="${FAKE_PLATFORM:?}/$(cat webeoc.board.json)"
+if [ -z "${WE_URL:-}" ] && [ -f .env ] && [ ! -L .env ]; then WE_URL=$(sed -n 's/^WE_URL=//p' .env); fi
+[ -n "${WE_URL:-}" ] || { echo "Missing key WE_URL in .env" >&2; exit 1; }
+echo "$1 $WE_URL" >>"$ENV_LOG"
 case "$1" in
   push)
     [ "${FAKE_FAIL:-}" = "$2" ] && { echo "Error sending request: TypeError: fetch failed" >&2; exit 1; }
@@ -33,7 +38,9 @@ case "$1" in
 esac
 EOF
 chmod +x "$T/bin/weboard"
-export PATH="$T/bin:$PATH" WEBOARD_LOG="$T/log" PULL_LOG="$T/pulls" FAKE_PLATFORM="$T/platform"
+export PATH="$T/bin:$PATH" WEBOARD_LOG="$T/log" PULL_LOG="$T/pulls" FAKE_PLATFORM="$T/platform" ENV_LOG="$T/envs"
+# another environment's credentials left in the shell (e.g. from a dotenv -e .env.test run) must never be used
+export WE_URL=inherited-test WE_PASSWORD=inherited-pw
 : >"$PULL_LOG"
 
 git init -q --bare "$T/origin.git"
@@ -46,7 +53,8 @@ echo '{"board":"b1"}' >boards/b1/board-config.json
 echo dev-view >"boards/b1/board-displays/View A/view.xhtml"
 printf 'dev-res\nline2\nline3\nline4\nline5\n' >"boards/b1/board-resources/Res/res.js"
 mkdir -p "boards/b1/board-tables/ZTbl"; echo dev-tbl >"boards/b1/board-tables/ZTbl/config.json"
-echo 'WE_URL=x' >boards/b1/.env; echo '.env' >.gitignore
+# agvic layout: the dev .env at the repo root, linked into the board dir by symlinks.sh
+echo 'WE_URL=dev-root' >.env; ln -s ../../.env boards/b1/.env; echo '.env' >.gitignore
 git add -A; git commit -qm base
 git remote add origin "$T/origin.git"; git push -q origin dev
 # the platform starts as dev, as `weboard pull` returns it: config with platform-only keys and filters
@@ -230,6 +238,7 @@ check "push: a new view goes before the changed views that may link to it" '[ "$
 cat >"$T/bin/fake-view-errors" <<'EOF2'
 #!/usr/bin/env bash
 # args: <board dir> <kind:name>...; prints "<name><TAB><error>" for each view listed in $FAKE_BROKEN
+[ -n "${WE_URL:-}" ] || { echo "no WE_URL" >&2; exit 1; }; echo "view-errors $WE_URL" >>"$ENV_LOG"
 shift; for spec in "$@"; do n=${spec#*:}; grep -qxF "$n" "$FAKE_BROKEN" 2>/dev/null && printf '%s\tInvalid column name\n' "$n"; done; exit 0
 EOF2
 chmod +x "$T/bin/fake-view-errors"
@@ -261,5 +270,46 @@ FAKE_FAIL=P2 "$TP" push pf >/dev/null 2>&1 || true
 set +e; out=$("$TP" push pf 2>&1); rc=$?; set -e
 check "push: after a push failed partway, the re-run isn't blocked by its own already-pushed assets" '[ $rc -eq 0 ] && grep -q "^P2=p2-v2" "$WEBOARD_LOG"'
 "$TP" release pf >/dev/null 2>&1 || true
+
+# --- root lists/ (nsw-dpird, sacfs layout): listed to push separately, never pushed by weboard ---------------
+git worktree add -q .claude/worktrees/s7 -b worktree-s7 dev
+( cd .claude/worktrees/s7; mkdir -p lists; echo '{"name":"L"}' >lists/L.json
+  mkdir -p "boards/b1/board-displays/View L"; echo s7-view >"boards/b1/board-displays/View L/view.xhtml"; git add -A; git commit -qm s7 )
+out=$("$TP" push s7 --dry-run 2>&1)
+check "root lists/: a changed list is listed to push separately, not pushed" 'grep -q "push separately: lists/L.json" <<<"$out" && ! grep -q "push: .*L.json" <<<"$out"'
+
+# --- credentials: which .env each weboard call gets --------------------------------------------------------
+check "creds: every push, pull and view-errors call used the dev .env behind the board's symlink, never the inherited WE_*" \
+  '[ -s "$ENV_LOG" ] && grep -q "^view-errors dev-root$" "$ENV_LOG" && ! grep -qv " dev-root$" "$ENV_LOG"'
+check "creds: no .env is linked into worktrees or snapshots" \
+  '[ -z "$(find .claude/worktrees .git/test-snapshots -name .env 2>/dev/null)" ]'
+base() { : >"$ENV_LOG"; set +e; out=$("$TP" baseline 2>&1); rc=$?; set -e; }
+rm boards/b1/.env; base
+check "creds: no board .env (nsw-dpird layout) → the repo-root .env" 'grep -q "^pull dev-root$" "$ENV_LOG"'
+echo 'WE_URL=board-own' >boards/b1/.env; base
+check "creds: a real board .env (QFD layout) wins over the root one" 'grep -q "^pull board-own$" "$ENV_LOG"'
+echo 'WE_URL=Board-Own/' >.env.test; base
+check "dev only: a dev .env pointing at the same instance as .env.test → refused, nothing pulled" \
+  '[ $rc -ne 0 ] && [ ! -s "$ENV_LOG" ] && grep -q "same instance as .env.test" <<<"$out"'
+echo 'WE_URL=test-url' >.env.test; base
+check "dev only: different instances → goes ahead" 'grep -q "^pull board-own$" "$ENV_LOG"'
+echo 'WE_URL=board-own' >.env.rehearsal; base
+check "dev only: a non-test/prod env file on the dev instance (QFD .env.rehearsal) is not a clash" 'grep -q "^pull board-own$" "$ENV_LOG"'
+rm .env.rehearsal
+git checkout -q -b test; set +e; out=$("$TP" status 2>&1); rc=$?; set -e
+check "dev only: refuses to run when the main checkout is on an environment branch (test)" \
+  '[ $rc -ne 0 ] && grep -q "environment branch" <<<"$out"'
+git checkout -q dev; git branch -q -D test; git checkout -q -b qa; echo 'WE_URL=qa-url' >.env.qa
+set +e; out=$("$TP" status 2>&1); rc=$?; set -e
+check "dev only: a branch with its own .env.<branch> counts as an environment branch" \
+  '[ $rc -ne 0 ] && grep -q "has .*\.env\.qa" <<<"$out"'
+git checkout -q dev; git branch -q -D qa; rm .env.qa .env.test
+rm boards/b1/.env .env; base
+check "creds: no dev .env anywhere → stops and says where it looked, nothing pulled" \
+  '[ $rc -ne 0 ] && [ ! -s "$ENV_LOG" ] && grep -q "no dev .env" <<<"$out"'
+# the parser matches dotenv (what weboard uses): quotes stripped, unquoted value ends at #, only WE_* exported
+printf '%s\n' '# comment' 'export WE_USER=svc # trailing' "WE_PASSWORD='a\$b#c d'" 'WE_URL="https://h/x/"' 'OTHER=1' >"$T/parse.env"
+got=$(bash -c '. "$1"; we_vars "$2" | tr "\0" "\n"' _ "$(dirname "$TP")/weboard-env.sh" "$T/parse.env")
+check "creds: .env parsing matches dotenv" '[ "$got" = "$(printf "WE_USER=svc\nWE_PASSWORD=a\$b#c d\nWE_URL=https://h/x/")" ]'
 
 echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

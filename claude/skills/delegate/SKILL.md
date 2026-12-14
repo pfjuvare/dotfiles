@@ -294,7 +294,7 @@ the stream `git merge dev` first). Lists and groups are listed ("push separately
 with `webeoc-lists` (a new list without `--overwrite`; an existing one `--overwrite`, destructive, never re-run) and
 `webeoc-groups` (drift compare the group first; a difference is flagged to PJF, never resolved by assumption). Tables are pushed first: a view push does create a missing table and its columns, but with default settings (incident-dependent), ignoring `incidentIndependent` in the table's config.json; only a table push applies those. A NEW table can't be created by a table push: test-push retries it after the views (which create it). Views new to the stream go before changed ones, since a viewlink resolves its target at upload. After the push it reads each view's compile errors (boards/v2 `viewErrors`) and re-pushes any broken view once: a view saved before a column it joins existed stays broken until saved again.
 Pushing is pre-authorised in `--auto` and `--express` mode; otherwise ask PJF. Either way the script checks `weboard dev`.
-All of this is dev only (the scripts unset inherited `WE_*` vars so `.env` wins). Assets are keyed
+All of this is dev only (the scripts drop inherited `WE_*` vars and pass in the main checkout's dev `.env`: `boards/<dir>/.env`, else the root one; see `weboard-env.sh`). Assets are keyed
 `<board dir>/<asset>`, so repos with several `boards/*/` work. Demo is `npm run <abbr>-push:demo -- "<asset>"`
 in the repo, run by PJF by hand (no confirmation prompt — a bare run pushes the whole board). Streams never run it.
 A full `weboard push` (whole board from dev) overwrites every claimed asset: re-run `test-push push <name>` for

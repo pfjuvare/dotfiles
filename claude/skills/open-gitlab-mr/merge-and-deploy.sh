@@ -9,6 +9,8 @@
 #   --board-dir  only deploy this board dir, e.g. boards/agvic-ops (default: every boards/*/ the MR touched)
 #   --dry-run    print what would be merged/pushed; change nothing
 #
+# Dev only: refuses (before merging) an MR whose target is an environment branch (test, prod, main…, or one
+# with its own .env.<branch>), or when a board's dev .env points at the same instance as .env.test / .env.prod / ….
 # Already-merged MRs skip the merge step. Stops (exit 1) without pushing when:
 #   the tree has tracked changes, the MR isn't mergeable, the local branch can't fast-forward,
 #   `weboard dev` is running, or any push doesn't report success.
@@ -17,20 +19,22 @@
 # (new columns), then the rest. Clears ../delegate/test-push.sh claims on what it pushed (warns if another
 # stream's test build gets overwritten).
 # NOT pushed by this script (listed as "push separately"): lists/ and groups/*.json — the orchestrator pushes
-# those itself with webeoc-lists / webeoc-groups as part of the deploy; board-tables/ (schema) — ask PJF.
+# those itself with webeoc-lists / webeoc-groups as part of the deploy; board-tables/ (schema) — ask the user.
 # Finally prints the MR description's "How to test" (or "Test steps") section for the live re-test.
 set -euo pipefail
 
 die() { echo "merge-and-deploy: $*" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 gl="$here/gitlab-mr.sh"
+# shellcheck source=../delegate/weboard-env.sh
+. "$here/../delegate/weboard-env.sh"   # weboard_dev: dev .env passed in as variables (weboard >= 2.3 ignores symlinked .env)
 
 iid="" board_dir="" dry=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --board-dir) board_dir="$2"; shift 2 ;;
     --dry-run) dry=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     -*) die "unknown flag $1" ;;
     *) [ -z "$iid" ] || die "unexpected arg $1"; iid="$1"; shift ;;
   esac
@@ -50,6 +54,13 @@ status=$("$gl" status "$iid")            # !39 opened mergeable conflicts=false 
 echo "$status"
 state=$(awk '{print $2}' <<<"$status"); merge_status=$(awk '{print $3}' <<<"$status")
 target=$(awk '{print $5}' <<<"$status"); target=${target#*→}
+# dev only: never an MR into an environment branch, never with a dev .env that points at another instance
+we_env_branch "$root" "$target" || die "!$iid targets '$target': refusing. merge-and-deploy only deploys MRs into the dev branch, to dev"
+for d in boards/*/; do
+  d=${d%/}; d=${d#boards/}; [ -d "boards/$d/board-displays" ] || continue
+  f=$(we_env_file "$root" "$d" 2>/dev/null) || continue   # no .env: that board can't be pushed anyway (fails at push)
+  we_not_other_env "$root" "$f" || die "not merging !$iid: fix the dev .env first"
+done
 [ "$(git branch --show-current)" = "$target" ] || die "check out '$target' in the main checkout first"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "tracked changes in the working tree — commit or stash first"
 case "$state" in
@@ -81,6 +92,7 @@ else die "can't find the merge commit for !$iid on origin/$target"; fi
 push=() res=() schema=() manual=()
 while IFS= read -r f; do
   case "$f" in groups/*.json) manual+=("$f (group — webeoc-groups push, non-atomic)"); continue ;; esac
+  case "$f" in lists/*) manual+=("$f (list — webeoc-lists push)"); continue ;; esac   # root lists/ (nsw-dpird, sacfs)
   case "$f" in boards/*/*/*) ;; *) continue ;; esac               # outside a board dir → not a platform asset
   [ -z "$board_dir" ] || [ "${f#"$board_dir"/}" != "$f" ] || continue
   rel=${f#boards/}; dir=${rel%%/*}; rel=${rel#*/}
@@ -124,7 +136,7 @@ test_steps() {
 ps -eo args | grep -qiE '^[^ ]*(node[^ ]* )?[^ ]*weboard[^ ]* dev( |$)' && die "weboard dev is running — not pushing"
 for k in "${push[@]}"; do
   a=${k#*/}
-  out=$(cd "boards/${k%%/*}" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a") || { echo "$out"; die "push failed: $k"; }  # env -u: dev .env only, never inherited (e.g. Test) creds
+  out=$(weboard_dev "$root" "${k%%/*}" "boards/${k%%/*}" push "$a") || { echo "$out"; die "push failed: $k"; }  # dev creds only (weboard-env.sh)
   echo "$out" | grep -F "🟢" | grep -v "Logged out" || true
   echo "$out" | grep -qF "$a successfully pushed" || { echo "$out"; die "push of $k didn't report success"; }
 done

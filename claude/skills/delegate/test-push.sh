@@ -52,6 +52,10 @@
 # re-pushed once: a view saved before a column it joins existed stays broken until it's saved again.
 # Schema views (`Util - Schema - *`) are pushed before other views so new columns exist first, then views new
 # to the stream, then changed ones: a viewlink resolves its target at upload, so a link to a new view would be dead.
+# Credentials: every weboard (and view-errors) call gets the DEV .env of the main checkout passed in as
+# variables (boards/<dir>/.env, else the repo-root .env; inherited WE_* dropped) — see weboard-env.sh. Dev
+# only: it refuses to run when the main checkout is on an environment branch (test, prod, main…, or one with
+# its own .env.<branch>), and to push when the dev .env points at the same instance as .env.test / .env.prod / …
 set -euo pipefail
 
 die() { echo "test-push: $*" >&2; exit 1; }
@@ -76,8 +80,9 @@ weboard_running() { ps -eo args | grep -qiE '^[^ ]*(node[^ ]* )?[^ ]*weboard[^ ]
 
 # assets <repo-dir> <base> <head> → "kind<TAB><dir>/<name>" lines (kind: table|res|schema|newview|view|manual)
 assets() {
-  git -C "$1" diff --name-only "$2" "$3" -- boards groups | while IFS= read -r f; do
+  git -C "$1" diff --name-only "$2" "$3" -- boards groups lists | while IFS= read -r f; do
     case "$f" in groups/*.json) printf 'manual\t%s\n' "$f"; continue ;; esac   # webeoc-groups, non-atomic
+    case "$f" in lists/*) printf 'manual\t%s\n' "$f"; continue ;; esac         # root lists/ (webeoc-lists)
     case "$f" in boards/*/*/*) ;; *) continue ;; esac                          # board-dir root files aren't assets
     rel=${f#boards/}; dir=${rel%%/*}; rel=${rel#*/}; kind=${rel%%/*}; rest=${rel#*/}; name=${rest%%/*}
     case "$kind" in
@@ -100,7 +105,7 @@ do_push() {
   local later=() k a dir out
   for k in "$@"; do
     a=$(kname "$k"); dir="$repo/boards/$(kdir "$k")"
-    if ! out=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1); then  # env -u: dev .env only, never inherited (e.g. Test) creds
+    if ! out=$(weboard_dev "$main" "$(kdir "$k")" "$dir" push "$a" 2>&1); then  # dev creds only (weboard-env.sh)
       # A NEW table can't be created by a table push; the first view push that uses it creates it (default
       # settings), so retry the table after the views to apply its config.json.
       if [ -d "$dir/board-tables/$a" ] && grep -qF "'$a' does not exist" <<<"$out"; then
@@ -113,7 +118,7 @@ do_push() {
   done
   for k in ${later[@]+"${later[@]}"}; do
     a=$(kname "$k"); dir="$repo/boards/$(kdir "$k")"
-    out=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1) || { echo "$out"; die "push failed: $k (new table: no pushed view created it)"; }
+    out=$(weboard_dev "$main" "$(kdir "$k")" "$dir" push "$a" 2>&1) || { echo "$out"; die "push failed: $k (new table: no pushed view created it)"; }
     echo "$out" | grep -qF "$a successfully pushed" || { echo "$out"; die "push of $k didn't report success"; }
     echo "  pushed $k"
   done
@@ -135,15 +140,15 @@ check_view_errors() {
       [ -d "$dir/board-inputs/$a" ] && specs+=("inputviews:$a")
     done
     [ ${#specs[@]} -gt 0 ] || continue
-    out=$(env $(compgen -v | sed -n "s/^WE_/-u WE_/p") "$chk" "$dir" "${specs[@]}") || { echo "  warning: couldn't read view errors for $d (not re-checked)"; continue; }
+    out=$(we_dev "$main" "$d" "$dir" "$chk" "$dir" "${specs[@]}") || { echo "  warning: couldn't read view errors for $d (not re-checked)"; continue; }
     [ -n "$out" ] || continue
     mapfile -t bad < <(cut -f1 <<<"$out")
     echo "  view errors after the push (re-pushing once): ${bad[*]}"
     for a in "${bad[@]}"; do
-      out2=$(cd "$dir" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard push "$a" 2>&1) || { echo "$out2"; die "re-push failed: $d/$a"; }
+      out2=$(weboard_dev "$main" "$d" "$dir" push "$a" 2>&1) || { echo "$out2"; die "re-push failed: $d/$a"; }
       echo "  re-pushed $d/$a"
     done
-    again=$(env $(compgen -v | sed -n "s/^WE_/-u WE_/p") "$chk" "$dir" "${specs[@]}") || { echo "  warning: couldn't re-read view errors for $d"; continue; }
+    again=$(we_dev "$main" "$d" "$dir" "$chk" "$dir" "${specs[@]}") || { echo "  warning: couldn't re-read view errors for $d"; continue; }
     [ -z "$again" ] || { echo "$again" >&2; die "views still report errors after a re-push (see above)"; }
   done
 }
@@ -153,12 +158,15 @@ asset_dir() { local d; for d in "$1"/board-*/"$2"; do [ -e "$d" ] && { printf '%
 # Same asset, ignoring what `weboard pull` changes by itself (platform-only config keys, filter order,
 # code formatting): same-asset.py. JS comparison uses the repo's prettier when there is one.
 here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+# shellcheck source=weboard-env.sh
+. "$here/weboard-env.sh"
+we_env_branch "$main" "$dev" || die "the main checkout must be on the dev branch (it is on $dev)"
 prettier_bin() { local p; for p in "$main/node_modules/.bin/prettier" "$main"/boards/*/node_modules/.bin/prettier; do [ -x "$p" ] && { printf '%s' "$p"; return; }; done; command -v prettier || true; }
 same_asset() { [ -n "$1" ] && [ -n "$2" ] && SAME_ASSET_PRETTIER="${SAME_ASSET_PRETTIER-$(prettier_bin)}" python3 "$here/same-asset.py" "$1" "$2"; }
 # board_config <dir> → the board's root config files (webeoc.board.json, .env…), not its assets
 board_config() {
   local f
-  for f in "$main/boards/$1"/* "$main/boards/$1"/.env; do
+  for f in "$main/boards/$1"/*; do   # no .env: weboard_dev passes the credentials in
     [ -d "$f" ] && continue   # board-*/, node_modules/, logs/: not config
     case "${f##*/}" in *.md) continue ;; esac
     [ -f "$f" ] && printf '%s\n' "$f"
@@ -169,7 +177,7 @@ pull_live() {
   local out f
   rm -rf "${2:?}"; mkdir -p "$2"
   for f in $(board_config "$1"); do cp "$f" "$2/"; done
-  out=$(cd "$2" && env $(compgen -v | sed -n "s/^WE_/-u WE_/p") -u INIT_CWD weboard pull --force --retry-count 0 --backup-path "$2/.bak" 2>&1) \
+  out=$(weboard_dev "$main" "$1" "$2" pull --force --retry-count 0 --backup-path "$2/.bak" 2>&1) \
     || { echo "$out" | tail -5 >&2; die "pull of the live $1 board failed (on an Imperva/Incapsula 403, stop: don't retry)"; }
 }
 snap_state() { awk -F'\t' -v k="$2" '$1==k{print $2}' "$snaps/$1/index" 2>/dev/null | tail -1; }
@@ -296,7 +304,6 @@ put_back() {
   local src k
   while IFS=$'\t' read -r src k; do
     if [ "$src" = snap ]; then
-      [ -e "$snaps/$1/boards/$(kdir "$k")/.env" ] || ln -s "$main/boards/$(kdir "$k")/.env" "$snaps/$1/boards/$(kdir "$k")/.env"
       do_push "$snaps/$1" "$k"
     else do_push "$main" "$k"; fi
   done
@@ -366,10 +373,6 @@ case "$cmd" in
       exit 3
     fi
     [ ! -e "$snaps/$stream/conflicts" ] || : >"$snaps/$stream/conflicts"
-    mapfile -t pdirs < <(printf '%s\n' "${push[@]}" | cut -d/ -f1 | sort -u)
-    for d in "${pdirs[@]}"; do   # *.env is git-ignored
-      [ -e "$wt/boards/$d/.env" ] || ln -s "$main/boards/$d/.env" "$wt/boards/$d/.env"
-    done
     do_push "$wt" "${push[@]}"
     now=$(date '+%F %H:%M')
     tmp=$(mktemp)
@@ -482,7 +485,7 @@ case "$cmd" in
       done <"$bt/names-$d"
       if [ ${#found[@]} -eq 0 ]; then echo "live: $d matches $dev"; else echo "live: $d"; printf '  %s\n' "${found[@]}"; fi
     done
-    [ $drift -eq 0 ] || { echo "drift: settle it with PJF before a stream test-pushes any of these assets" >&2; exit 3; }
+    [ $drift -eq 0 ] || { echo "drift: settle it with the user before a stream test-pushes any of these assets" >&2; exit 3; }
     ;;
   clear)
     [ $# -gt 0 ] || die "asset keys (<dir>/<asset>) required"

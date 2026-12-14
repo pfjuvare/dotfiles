@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # spawn-session-orchestrator.sh — open the session orchestrator: its own tmux session with one window
-# (named session-orch) in the stream layout, Claude in bypass on /session-orchestrator. It routes PJF's instructions to the repo
-# orchestrators in the other tmux sessions (SendMessage), so he can drive them all from one place.
+# (named session-orch) in the stream layout, Claude in bypass on /session-orchestrator. It routes the user's instructions to the repo
+# orchestrators in the other tmux sessions (SendMessage), so they can drive them all from one place.
 #   +---------+-------------------+---------+
 #   |  shell  |  claude (50%)     |  nvim   |
 #   |         |                   | scratch |
@@ -23,6 +23,8 @@
 #
 # Scratch + state live in ~/.claude/session-orchestrator/ (scratch.md, state.md).
 set -euo pipefail
+cfg="${AGENT_KIT_CONFIG:-$HOME/.config/agent-kit/config.env}"
+[ -f "$cfg" ] && . "$cfg"
 
 die() { echo "spawn-session-orchestrator: $*" >&2; exit 1; }
 
@@ -62,7 +64,7 @@ if [ $here -eq 1 ]; then
     tmux send-keys -t "$note" Escape ":tabedit $home/scratch.md" Enter
   fi
   [ -n "$shell" ] || shell=$(tmux split-window -d -h -b -P -F '#{pane_id}' -t "$claude" -c "$dir")
-  "$(command -v tmux-stream-layout || echo "$HOME/dotfiles/bin/tmux-stream-layout")" "$claude" >/dev/null
+  tmux-stream-layout "$claude" >/dev/null
   tmux select-pane -t "$claude"
   echo "window   $win laid out as session-orch (claude $claude, shell $shell, scratch $note)"
   exit 0

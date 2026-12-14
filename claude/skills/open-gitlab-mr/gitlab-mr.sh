@@ -10,7 +10,7 @@
 #   gitlab-mr.sh status <iid>                  state + merge status of an MR
 #   gitlab-mr.sh description <iid> [--section <heading>]
 #                                              print the MR description (or one `## <heading>` section)
-#   gitlab-mr.sh merge <iid>                   merge an MR (only when PJF has asked for that MR)
+#   gitlab-mr.sh merge <iid>                   merge an MR (only when the user has asked for that MR)
 #   gitlab-mr.sh notify <iid> [--channel <c>] [--note <text>] [--dry-run]
 #                                              post a review request card for the MR to a Teams channel (with a random dog photo)
 #
@@ -18,10 +18,12 @@
 # (ssh://git@host:port/group/proj.git, git@host:group/proj.git, https://host/group/proj.git).
 # Token: $GITLAB_TOKEN, else GITLAB_TOKEN=... in ~/.config/gitlab/<host>.env (chmod 600).
 # Needs a personal access token with `api` scope: https://<host>/-/user_settings/personal_access_tokens
-# Teams: TEAMS_WEBHOOK_URL=... in ~/.config/teams/<channel>.env (default channel: code-reviews), a Teams
+# Teams: TEAMS_WEBHOOK_URL=... in ~/.config/teams/<channel>.env (default channel: $TEAMS_DEFAULT_CHANNEL from agent-kit config, else code-reviews), a Teams
 # Workflows "Send webhook alerts to a channel" URL. Optional TEAMS_SIGNATURE=... (card footer; default
 # "<git user.name first name>'s agent wrote this message").
 set -euo pipefail
+cfg="${AGENT_KIT_CONFIG:-$HOME/.config/agent-kit/config.env}"
+[ -f "$cfg" ] && . "$cfg"
 
 die() { echo "gitlab-mr: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "jq required"
@@ -130,7 +132,7 @@ case "$cmd" in
       | jq -r '"!\(.iid) \(.state): \(.merge_commit_sha // .squash_commit_sha // "-")  \(.web_url)"'
     ;;
   notify)
-    iid="" channel=code-reviews note="" dry=0
+    iid="" channel=${TEAMS_DEFAULT_CHANNEL:-code-reviews} note="" dry=0
     while [ $# -gt 0 ]; do
       case "$1" in
         --channel) channel="$2"; shift 2 ;;
